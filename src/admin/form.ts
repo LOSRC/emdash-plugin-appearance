@@ -83,12 +83,12 @@ const titleCase = (name: string) => name.replace(/(^|[ -])([a-z])/g, (_, before:
 export function unavailableFontsNotice(unavailable: FontRequest[], unknownFamilies: string[]): string[] {
   const unknown = unknownFamilies.map((family) => {
     const suggestion = titleCase(family);
-    const hint = suggestion === family ? 'check the spelling; names are case-sensitive' : `names are case-sensitive, e.g. '${suggestion}'`;
+    const hint = suggestion === family ? 'check the spelling; names are case-sensitive. A few families have no regular weight: try another weight' : `names are case-sensitive, e.g. '${suggestion}'`;
     return `Google Fonts doesn't know '${family}' (${hint}); the site's own font is used instead.`;
   });
   const variants = unavailable.map((request) => {
     const missing = [...request.variants].sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic)).map(describeVariant);
-    return `${request.family} has no ${missing.join(', ')} on Google Fonts; the nearest weight Google serves is used.`;
+    return `${request.family} has no ${missing.join(', ')} on Google Fonts; its regular weight is used instead.`;
   });
   return [...unknown, ...variants];
 }

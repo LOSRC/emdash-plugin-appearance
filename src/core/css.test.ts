@@ -90,7 +90,7 @@ describe('appearanceToCss', () => {
     expect(d['--font-body-family']).toBe('"Abel","Lato",system-ui,sans-serif');
   });
 
-  it('keeps a chosen family Google knows when only a weight of it was refused: the nearest weight is used', () => {
+  it('keeps a chosen family Google knows when only a weight of it was refused: its regular weight is used', () => {
     const appearance = resolveAppearance(options, { ...emptyOverrides(), text: { h1: { family: 'Lobster', weight: 700 } } }, [{ family: 'Lobster', variants: [{ weight: 700, italic: false }] }]);
     expect(declarations(appearanceToCss(appearance))['--font-h1-family']).toBe('"Lobster","Cormorant Garamond",system-ui,sans-serif');
   });

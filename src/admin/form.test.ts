@@ -88,7 +88,7 @@ describe('unavailableFontsNotice', () => {
 
   it('does not suggest a spelling it cannot improve on', () => {
     expect(unavailableFontsNotice([], ['Nowhere Sans'])).toEqual([
-      "Google Fonts doesn't know 'Nowhere Sans' (check the spelling; names are case-sensitive); the site's own font is used instead.",
+      "Google Fonts doesn't know 'Nowhere Sans' (check the spelling; names are case-sensitive. A few families have no regular weight: try another weight); the site's own font is used instead.",
     ]);
   });
 
@@ -102,8 +102,8 @@ describe('unavailableFontsNotice', () => {
         [],
       ),
     ).toEqual([
-      'Lobster has no 700 weight on Google Fonts; the nearest weight Google serves is used.',
-      'Lora has no 300 weight, 700 italic on Google Fonts; the nearest weight Google serves is used.',
+      'Lobster has no 700 weight on Google Fonts; its regular weight is used instead.',
+      'Lora has no 300 weight, 700 italic on Google Fonts; its regular weight is used instead.',
     ]);
   });
 });

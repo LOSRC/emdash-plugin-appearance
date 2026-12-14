@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (notes)
+
+- Colours longer than 64 characters are rejected before matching; notices say a refused weight falls back to the regular weight, and that a few families have no regular weight.
+
 ## Unreleased
 
 - First version: a native plugin with an Appearance admin page (React, plain HTML controls: colour pickers and text inputs), `state` (`settings:read`) and `save` (`content:publish_any`) routes, both open to Editors and Admins and no lower role, and the choices stored in plugin storage as overrides over the site's declared defaults.

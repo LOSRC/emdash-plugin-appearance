@@ -22,9 +22,15 @@ const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
  * (alpha after a slash), never mixed. Keywords, `var()`, `url()` and anything else are refused. Hex is
  * lower-cased; the rest is kept as written, trimmed.
  */
+/** The longest colour string accepted. */
+export const MAX_COLOUR_LENGTH = 64;
+
 export function parseColour(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const text = value.trim();
+  // No colour this accepts is longer than this; the cap also keeps the
+  // function-colour pattern from backtracking on a very long input.
+  if (text.length > MAX_COLOUR_LENGTH) return null;
   if (HEX_COLOUR.test(text)) return text.toLowerCase();
   if (FUNCTION_COLOUR.test(text)) return text;
   return null;

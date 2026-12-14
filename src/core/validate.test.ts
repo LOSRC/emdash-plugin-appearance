@@ -97,3 +97,13 @@ describe('TEXT_CASES', () => {
     expect([...TEXT_CASES]).toEqual(['none', 'uppercase', 'lowercase', 'capitalize']);
   });
 });
+
+describe('parseColour length cap', () => {
+  it('rejects a very long string quickly', async () => {
+    const { parseColour, MAX_COLOUR_LENGTH } = await import('./validate');
+    const started = Date.now();
+    expect(parseColour('rgb(' + '1'.repeat(200_000) + ' x')).toBeNull();
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(parseColour('#' + 'a'.repeat(MAX_COLOUR_LENGTH))).toBeNull();
+  });
+});

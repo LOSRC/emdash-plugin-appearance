@@ -60,7 +60,7 @@ export function appearanceToCss(appearance: Appearance): string {
     const prefix = `--font-${role}`;
     const weight = parseWeight(style.weight);
     // A chosen family Google does not know is not in the stack: the theme's own font stands in. One it
-    // knows but not in this weight stays: Google serves its nearest weight.
+    // knows but not in this weight stays: Google serves its regular weight.
     const chosen = parseFamily(style.family);
     const unknown = chosen !== null && appearance.unknownFamilies.includes(chosen);
     add(`${prefix}-family`, familyStack(unknown ? null : chosen, style.themeFamily, appearance.fallbackFamilies));
