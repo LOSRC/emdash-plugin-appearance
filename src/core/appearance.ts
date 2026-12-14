@@ -168,6 +168,9 @@ export function normaliseOptions(input: AppearanceOptions): NormalisedOptions {
 // Reading what is stored
 // ---------------------------------------------------------------------------------------------
 
+// Keys are matched with `Object.hasOwn` wherever they come from a request or a stored document: `in`
+// and a plain lookup also find what every object inherits (`constructor`, `toString`, `__proto__`).
+
 /** Keep the fields of `stored` that parse; the rest are dropped without a word. */
 function pickFields<T extends object>(
   fields: { [K in keyof T]: FieldParser<T[K]> },
@@ -177,7 +180,7 @@ function pickFields<T extends object>(
   const picked: Partial<T> = {};
   if (!isRecord(stored)) return picked;
   for (const key of Object.keys(fields) as (keyof T)[]) {
-    if (!(key in stored)) continue;
+    if (!Object.hasOwn(stored, key)) continue;
     const parsed = fields[key](stored[key as string], options);
     if (parsed !== null) picked[key] = parsed;
   }
@@ -193,13 +196,13 @@ export function readOverrides(options: NormalisedOptions, stored: unknown): Over
   if (!isRecord(stored)) return overrides;
   if (isRecord(stored.colors)) {
     for (const { role } of options.colors) {
-      const value = parseColour(stored.colors[role]);
+      const value = Object.hasOwn(stored.colors, role) ? parseColour(stored.colors[role]) : null;
       if (value) overrides.colors[role] = value;
     }
   }
   if (isRecord(stored.text)) {
     for (const { role } of options.textRoles) {
-      const picked = pickFields(TEXT_FIELDS, stored.text[role], options);
+      const picked = pickFields(TEXT_FIELDS, Object.hasOwn(stored.text, role) ? stored.text[role] : undefined, options);
       if (Object.keys(picked).length > 0) overrides.text[role] = picked;
     }
   }
@@ -228,15 +231,36 @@ export function readUnavailableFonts(stored: unknown): FontRequest[] {
 }
 
 /**
- * The site's defaults with the overrides over them: every field has a value. `unavailableFonts` is
- * what Google Fonts did not serve when the overrides were saved (see {@link readUnavailableFonts}).
+ * The fonts a save recorded as not known to Google Fonts at all, made safe the same way: anything that
+ * is not a valid family name is dropped.
  */
-export function resolveAppearance(options: NormalisedOptions, overrides: Overrides, unavailableFonts: FontRequest[] = []): Appearance {
+export function readUnknownFamilies(stored: unknown): string[] {
+  if (!Array.isArray(stored)) return [];
+  return [...new Set(stored.flatMap((entry) => parseFamily(entry) ?? []))];
+}
+
+/**
+ * The site's defaults with the overrides over them: every field has a value. `unavailableFonts` and
+ * `unknownFamilies` are what Google Fonts did not serve when the overrides were saved (see
+ * {@link readUnavailableFonts} and {@link readUnknownFamilies}).
+ */
+export function resolveAppearance(
+  options: NormalisedOptions,
+  overrides: Overrides,
+  unavailableFonts: FontRequest[] = [],
+  unknownFamilies: string[] = [],
+): Appearance {
   const colors: Appearance['colors'] = {};
-  for (const colour of options.colors) colors[colour.role] = overrides.colors[colour.role] ?? colour.default;
+  for (const colour of options.colors) colors[colour.role] = (Object.hasOwn(overrides.colors, colour.role) ? overrides.colors[colour.role] : undefined) ?? colour.default;
   const text: Appearance['text'] = {};
   for (const entry of options.textRoles) {
-    text[entry.role] = { ...entry.defaults, ...overrides.text[entry.role], themeFamily: entry.defaults.family };
+    text[entry.role] = {
+      ...entry.defaults,
+      ...(Object.hasOwn(overrides.text, entry.role) ? overrides.text[entry.role] : undefined),
+      themeFamily: entry.defaults.family,
+      themeWeight: entry.defaults.weight,
+      themeItalic: entry.defaults.italic,
+    };
   }
   return {
     colors,
@@ -248,6 +272,7 @@ export function resolveAppearance(options: NormalisedOptions, overrides: Overrid
     fallbackFamilies: options.fallbackFamilies,
     selfHostedFamilies: options.selfHostedFamilies,
     unavailableFonts,
+    unknownFamilies,
   };
 }
 
@@ -283,7 +308,7 @@ function checkFields<T extends object>(
     return picked;
   }
   for (const key of Object.keys(input)) {
-    if (!(key in fields)) {
+    if (!Object.hasOwn(fields, key)) {
       errors.push({ path: `${path}.${key}`, message: 'not a setting' });
       continue;
     }

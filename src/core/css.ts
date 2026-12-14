@@ -1,4 +1,3 @@
-import { includesVariant } from './fonts';
 import type { Appearance } from './types';
 import { parseBoolean, parseColour, parseCssVar, parseFamily, parseNumber, parseRoleName, parseTextCase, parseWeight, RANGES } from './validate';
 
@@ -60,10 +59,11 @@ export function appearanceToCss(appearance: Appearance): string {
     if (!parseRoleName(role)) continue;
     const prefix = `--font-${role}`;
     const weight = parseWeight(style.weight);
-    // A chosen font Google did not serve (this family, weight and italic) is not asked for: the theme's own font stands in.
+    // A chosen family Google does not know is not in the stack: the theme's own font stands in. One it
+    // knows but not in this weight stays: Google serves its nearest weight.
     const chosen = parseFamily(style.family);
-    const unserved = chosen !== null && weight !== null && includesVariant(appearance.unavailableFonts, chosen, { weight, italic: style.italic === true });
-    add(`${prefix}-family`, familyStack(unserved ? null : chosen, style.themeFamily, appearance.fallbackFamilies));
+    const unknown = chosen !== null && appearance.unknownFamilies.includes(chosen);
+    add(`${prefix}-family`, familyStack(unknown ? null : chosen, style.themeFamily, appearance.fallbackFamilies));
     add(`${prefix}-weight`, weight === null ? null : String(weight));
     const italic = parseBoolean(style.italic);
     add(`${prefix}-style`, italic === null ? null : italic ? 'italic' : 'normal');
@@ -73,7 +73,7 @@ export function appearanceToCss(appearance: Appearance): string {
     add(`${prefix}-line-height`, lineHeight === null ? null : num(lineHeight));
     add(`${prefix}-text-transform`, parseTextCase(style.textCase));
     add(`${prefix}-color`, parseColour(style.color));
-    const stepVar = Object.prototype.hasOwnProperty.call(appearance.steps, style.size) ? parseCssVar(appearance.steps[style.size]) : null;
+    const stepVar = Object.hasOwn(appearance.steps, style.size) ? parseCssVar(appearance.steps[style.size]) : null;
     add(`${prefix}-size`, stepVar === null ? null : `var(${stepVar})`);
   }
 

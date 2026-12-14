@@ -37,6 +37,7 @@ interface SaveResult {
   updatedAt: string;
   purge: { ok: boolean; error?: string };
   unavailableFonts: Appearance['unavailableFonts'];
+  unknownFamilies: Appearance['unknownFamilies'];
   fonts: 'checked' | 'skipped';
 }
 
@@ -207,6 +208,7 @@ export function AppearancePage() {
   if (loadError) return <p role="alert">{loadError}</p>;
   if (!state || !values) return <p>Loading appearance...</p>;
   const { options } = state;
+  const fontNotices = unavailableFontsNotice(state.appearance.unavailableFonts, state.appearance.unknownFamilies);
 
   const update = (change: (draft: FormValues) => void) => {
     setValues((current) => {
@@ -264,9 +266,9 @@ export function AppearancePage() {
         </p>
       </header>
 
-      {unavailableFontsNotice(state.appearance.unavailableFonts).length > 0 ? (
+      {fontNotices.length > 0 ? (
         <div className="notice warn" role="status">
-          {unavailableFontsNotice(state.appearance.unavailableFonts).map((message) => (
+          {fontNotices.map((message) => (
             <p key={message}>{message}</p>
           ))}
         </div>

@@ -34,6 +34,13 @@ describe('readAppearance', () => {
     expect(readAppearance(sampleOptions, { overrides: {}, unavailableFonts: 'x' }).unavailableFonts).toEqual([]);
   });
 
+  it('reads the families Google does not know, dropping anything that is not a valid family name', () => {
+    const appearance = readAppearance(sampleOptions, { overrides: {}, unknownFamilies: ['lato', 'lato', 'x";}', 5, null, 'Nowhere Sans'] });
+    expect(appearance.unknownFamilies).toEqual(['lato', 'Nowhere Sans']);
+    expect(readAppearance(sampleOptions, null).unknownFamilies).toEqual([]);
+    expect(readAppearance(sampleOptions, { overrides: {}, unknownFamilies: 'x' }).unknownFamilies).toEqual([]);
+  });
+
   it('ignores a damaged document rather than failing the page', () => {
     expect(readAppearance(sampleOptions, 'garbage').colors.primary).toBe('#7a3e9d');
     expect(readAppearance(sampleOptions, { overrides: 5 }).colors.primary).toBe('#7a3e9d');

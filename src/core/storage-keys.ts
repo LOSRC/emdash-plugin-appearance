@@ -10,12 +10,14 @@ export const STORAGE_COLLECTION = 'appearance';
 export const OVERRIDES_ID = 'overrides';
 
 /**
- * What is stored: the overrides, when they were saved, and the fonts Google Fonts did not serve when
- * they were saved (a save is never refused for them; the site leaves them out instead). Absent in a
- * document saved before the flag existed.
+ * What is stored: the overrides, when they were saved, and what Google Fonts did not serve when they
+ * were saved (a save is never refused for it; the site leaves it out instead): weights and italics of
+ * families it knows, and families it does not know at all. Absent in a document saved before the flags
+ * existed.
  */
 export interface StoredAppearance {
   overrides: unknown;
   updatedAt: string;
   unavailableFonts?: FontRequest[];
+  unknownFamilies?: string[];
 }

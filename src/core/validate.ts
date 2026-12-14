@@ -8,12 +8,18 @@
 const NUMBER = '-?(?:\\d+\\.?\\d*|\\.\\d+)';
 /** A colour component: a number, optionally a percentage (or an angle in degrees). */
 const PART = `${NUMBER}(?:%|deg)?`;
-const FUNCTION_COLOUR = new RegExp(`^(?:rgba?|hsla?)\\(\\s*${PART}(?:\\s*,\\s*|\\s+)${PART}(?:\\s*,\\s*|\\s+)${PART}(?:\\s*[,/]\\s*${PART})?\\s*\\)$`, 'i');
+/** Components separated by commas, with an optional fourth (alpha) after a comma: `rgb(10, 20, 30)`, `rgba(10, 20, 30, 0.5)`. */
+const COMMA_SYNTAX = `${PART}(?:\\s*,\\s*${PART}){2}(?:\\s*,\\s*${PART})?`;
+/** Components separated by spaces, with an optional alpha after a slash: `rgb(10 20 30)`, `rgb(10 20 30 / 0.5)`. */
+const SPACE_SYNTAX = `${PART}(?:\\s+${PART}){2}(?:\\s*/\\s*${PART})?`;
+/** One syntax or the other, never a mix. */
+const FUNCTION_COLOUR = new RegExp(`^(?:rgba?|hsla?)\\(\\s*(?:${COMMA_SYNTAX}|${SPACE_SYNTAX})\\s*\\)$`, 'i');
 const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**
- * A colour as CSS takes it: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()` or
- * `hsla()` with numeric components. Keywords, `var()`, `url()` and anything else are refused. Hex is
+ * A colour as CSS takes it: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or `rgb()`, `rgba()`, `hsl()` or
+ * `hsla()` with numeric components, either comma-separated (alpha after a comma) or space-separated
+ * (alpha after a slash), never mixed. Keywords, `var()`, `url()` and anything else are refused. Hex is
  * lower-cased; the rest is kept as written, trimmed.
  */
 export function parseColour(value: unknown): string | null {

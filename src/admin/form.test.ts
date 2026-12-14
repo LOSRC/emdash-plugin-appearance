@@ -75,16 +75,35 @@ describe('readFailure', () => {
 });
 
 describe('unavailableFontsNotice', () => {
-  it('names each font Google Fonts did not serve, and says the site font stands in', () => {
-    expect(unavailableFontsNotice([])).toEqual([]);
+  it('says nothing when Google served everything', () => {
+    expect(unavailableFontsNotice([], [])).toEqual([]);
+  });
+
+  it('names a family Google does not know, says names are case-sensitive and that the site font stands in', () => {
+    expect(unavailableFontsNotice([], ['lato', 'nowhere sans'])).toEqual([
+      "Google Fonts doesn't know 'lato' (names are case-sensitive, e.g. 'Lato'); the site's own font is used instead.",
+      "Google Fonts doesn't know 'nowhere sans' (names are case-sensitive, e.g. 'Nowhere Sans'); the site's own font is used instead.",
+    ]);
+  });
+
+  it('does not suggest a spelling it cannot improve on', () => {
+    expect(unavailableFontsNotice([], ['Nowhere Sans'])).toEqual([
+      "Google Fonts doesn't know 'Nowhere Sans' (check the spelling; names are case-sensitive); the site's own font is used instead.",
+    ]);
+  });
+
+  it('names a weight or italic Google does not serve for a family it knows, and says the nearest is used', () => {
     expect(
-      unavailableFontsNotice([
-        { family: 'Lora', variants: [{ weight: 700, italic: true }, { weight: 400, italic: false }] },
-        { family: 'Nowhere Sans', variants: [{ weight: 400, italic: false }] },
-      ]),
+      unavailableFontsNotice(
+        [
+          { family: 'Lobster', variants: [{ weight: 700, italic: false }] },
+          { family: 'Lora', variants: [{ weight: 700, italic: true }, { weight: 300, italic: false }] },
+        ],
+        [],
+      ),
     ).toEqual([
-      "Google Fonts doesn't know Lora (400, 700 italic); the site's own font is used instead.",
-      "Google Fonts doesn't know Nowhere Sans (400); the site's own font is used instead.",
+      'Lobster has no 700 weight on Google Fonts; the nearest weight Google serves is used.',
+      'Lora has no 300 weight, 700 italic on Google Fonts; the nearest weight Google serves is used.',
     ]);
   });
 });

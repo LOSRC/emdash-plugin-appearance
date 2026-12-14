@@ -1,12 +1,12 @@
 import { PluginRouteError } from 'emdash';
 import { ADMIN_ENTRY, ADMIN_PAGES, PLUGIN_ID } from './constants';
-import { checkOverrides, describeErrors, emptyOverrides, normaliseOptions, readOverrides, readUnavailableFonts, resolveAppearance } from './core/appearance';
+import { checkOverrides, describeErrors, emptyOverrides, normaliseOptions, readOverrides, readUnavailableFonts, readUnknownFamilies, resolveAppearance } from './core/appearance';
 import type { PluginContextLike } from './core/context';
 import { familyHref, googleFontsRequests, subtractFonts } from './core/fonts';
 import { purgeFailure, type PurgeTags } from './core/purge';
 import { OVERRIDES_ID, STORAGE_COLLECTION, type StoredAppearance } from './core/storage-keys';
 import { TimeoutError, withTimeout } from './core/timeout';
-import type { Appearance, FontRequest, NormalisedOptions, Overrides } from './core/types';
+import type { Appearance, FontRequest, FontVariant, NormalisedOptions, Overrides } from './core/types';
 import type { AppearanceOptions } from './core/types';
 import { RANGES, TEXT_CASES, WEIGHTS } from './core/validate';
 import { purgeWorkerCache } from './emdash/workers';
@@ -62,11 +62,12 @@ function formOptions(options: NormalisedOptions) {
 async function readStored(
   ctx: PluginContextLike,
   options: NormalisedOptions,
-): Promise<{ overrides: Overrides; unavailableFonts: FontRequest[]; updatedAt: string | null }> {
+): Promise<{ overrides: Overrides; unavailableFonts: FontRequest[]; unknownFamilies: string[]; updatedAt: string | null }> {
   const stored = (await storageOf(ctx).get(OVERRIDES_ID)) as Partial<StoredAppearance> | null;
   return {
     overrides: readOverrides(options, stored?.overrides),
     unavailableFonts: readUnavailableFonts(stored?.unavailableFonts),
+    unknownFamilies: readUnknownFamilies(stored?.unknownFamilies),
     updatedAt: typeof stored?.updatedAt === 'string' ? stored.updatedAt : null,
   };
 }
@@ -76,31 +77,60 @@ function newRequests(candidate: Appearance, current: Appearance): FontRequest[] 
   return subtractFonts(googleFontsRequests(candidate), googleFontsRequests(current));
 }
 
-type FontVerdict = { request: FontRequest; result: 'found' | 'missing' | 'unchecked' };
+type Probe = 'served' | 'refused' | 'unchecked';
 
 /**
- * Ask Google Fonts whether it has each request: its css2 endpoint answers 400 for a family, weight or
- * italic it does not serve. A request that cannot be made (no network, an error, a timeout) is
- * `unchecked`, not a rejection: Google being slow must not stop Paul saving.
+ * What Google Fonts says about one css2 URL: its endpoint answers 400 for a family, weight or italic it
+ * does not serve. A request that cannot be made (no network, an error, a timeout, a 5xx) is
+ * `unchecked`, not a refusal: Google being slow must not stop Paul saving.
+ */
+async function probe(ctx: PluginContextLike, family: string, url: string): Promise<Probe> {
+  const http = ctx.http;
+  if (!http) return 'unchecked';
+  try {
+    const response = await withTimeout(
+      FONT_CHECK_TIMEOUT_MS,
+      () => new TimeoutError('The Google Fonts check did not finish in time.', FONT_CHECK_TIMEOUT_MS),
+      (signal) => http.fetch(url, { method: 'GET', signal }),
+    );
+    if (response.ok) return 'served';
+    if (response.status === 400 || response.status === 404) return 'refused';
+    ctx.log.warn(`Appearance: Google Fonts answered ${response.status} for ${family}; saving without the check.`);
+  } catch (error) {
+    ctx.log.warn(`Appearance: could not check ${family} with Google Fonts; saving without the check.`, error);
+  }
+  return 'unchecked';
+}
+
+/**
+ * What the check found for one family: all of it served, the family not known at all, some of its
+ * variants not served (the family is, so it stays), or nothing could be found out.
+ */
+type FontVerdict =
+  | { family: string; result: 'found' | 'unchecked' }
+  | { family: string; result: 'unknown' }
+  | { family: string; result: 'variants-missing'; missing: FontVariant[] };
+
+/**
+ * Ask Google Fonts whether it has each request. When a family with its variants is refused, ask for the
+ * bare family to tell an unknown name (a misspelling, the wrong case) from a weight or italic Google
+ * does not serve, and in the second case ask for each variant on its own to see which.
  */
 async function checkFonts(ctx: PluginContextLike, requests: FontRequest[]): Promise<FontVerdict[]> {
-  const http = ctx.http;
   return Promise.all(
     requests.map(async (request): Promise<FontVerdict> => {
-      if (!http) return { request, result: 'unchecked' };
-      try {
-        const response = await withTimeout(
-          FONT_CHECK_TIMEOUT_MS,
-          () => new TimeoutError('The Google Fonts check did not finish in time.', FONT_CHECK_TIMEOUT_MS),
-          (signal) => http.fetch(familyHref(request), { method: 'GET', signal }),
-        );
-        if (response.ok) return { request, result: 'found' };
-        if (response.status === 400 || response.status === 404) return { request, result: 'missing' };
-        ctx.log.warn(`Appearance: Google Fonts answered ${response.status} for ${request.family}; saving without the check.`);
-      } catch (error) {
-        ctx.log.warn(`Appearance: could not check ${request.family} with Google Fonts; saving without the check.`, error);
-      }
-      return { request, result: 'unchecked' };
+      const { family } = request;
+      const whole = await probe(ctx, family, familyHref(request));
+      if (whole !== 'refused') return { family, result: whole === 'served' ? 'found' : 'unchecked' };
+
+      const bare = await probe(ctx, family, familyHref({ family, variants: [] }));
+      if (bare === 'refused') return { family, result: 'unknown' };
+      if (bare === 'unchecked') return { family, result: 'unchecked' };
+
+      if (request.variants.length === 1) return { family, result: 'variants-missing', missing: request.variants };
+      const each = await Promise.all(request.variants.map(async (variant) => ({ variant, probed: await probe(ctx, family, familyHref({ family, variants: [variant] })) })));
+      if (each.some(({ probed }) => probed === 'unchecked')) return { family, result: 'unchecked' };
+      return { family, result: 'variants-missing', missing: each.filter(({ probed }) => probed === 'refused').map(({ variant }) => variant) };
     }),
   );
 }
@@ -158,8 +188,8 @@ export function buildPluginDefinition(declared: AppearanceOptions, hooks: Appear
         methods: ['POST' as const],
         permission: 'settings:read' as const,
         handler: async (ctx: RouteContextLike) => {
-          const { overrides, unavailableFonts, updatedAt } = await readStored(ctx, options);
-          return { options: formOptions(options), defaults, overrides, appearance: resolveAppearance(options, overrides, unavailableFonts), updatedAt };
+          const { overrides, unavailableFonts, unknownFamilies, updatedAt } = await readStored(ctx, options);
+          return { options: formOptions(options), defaults, overrides, appearance: resolveAppearance(options, overrides, unavailableFonts, unknownFamilies), updatedAt };
         },
       },
       save: {
@@ -173,16 +203,20 @@ export function buildPluginDefinition(declared: AppearanceOptions, hooks: Appear
           const checked = checkOverrides(options, body.overrides);
           if (!checked.ok) throw PluginRouteError.badRequest(`Not saved. ${describeErrors(checked.errors)}`, { errors: checked.errors });
 
-          // Google not having a font never stops the save: the font is flagged, and left out of the
-          // link and the CSS, so the rest of the fonts load and the text falls back to the site's own.
+          // Google not having a font never stops the save. A family it does not know is flagged and left
+          // out of the link and the CSS, so the text falls back to the site's own font. A weight or italic
+          // it does not serve is flagged too, and the family is asked for without it: Google's nearest is used.
           const candidate = resolveAppearance(options, checked.overrides);
           const verdicts = await checkFonts(ctx, newRequests(candidate, defaults).filter((request) => !options.selfHostedFamilies.includes(request.family)));
-          const unavailableFonts = verdicts.filter((verdict) => verdict.result === 'missing').map(({ request }) => request);
-          const appearance = resolveAppearance(options, checked.overrides, unavailableFonts);
+          const unknownFamilies = verdicts.flatMap((verdict) => (verdict.result === 'unknown' ? [verdict.family] : []));
+          const unavailableFonts = verdicts.flatMap((verdict): FontRequest[] =>
+            verdict.result === 'variants-missing' && verdict.missing.length > 0 ? [{ family: verdict.family, variants: verdict.missing }] : [],
+          );
+          const appearance = resolveAppearance(options, checked.overrides, unavailableFonts, unknownFamilies);
 
           const updatedAt = (hooks.now ?? (() => new Date()))().toISOString();
           try {
-            await storageOf(ctx).put(OVERRIDES_ID, { overrides: checked.overrides, updatedAt, unavailableFonts } satisfies StoredAppearance);
+            await storageOf(ctx).put(OVERRIDES_ID, { overrides: checked.overrides, updatedAt, unavailableFonts, unknownFamilies } satisfies StoredAppearance);
           } catch (error) {
             throw new PluginRouteError('STORAGE_FAILED', `The appearance could not be saved: ${error instanceof Error ? error.message : 'storage failed'}`, 500);
           }
@@ -194,6 +228,7 @@ export function buildPluginDefinition(declared: AppearanceOptions, hooks: Appear
             overrides: checked.overrides,
             appearance,
             unavailableFonts,
+            unknownFamilies,
             purge,
             // 'skipped' when Google could not be asked about something; nothing to ask counts as checked.
             fonts: verdicts.some((verdict) => verdict.result === 'unchecked') ? ('skipped' as const) : ('checked' as const),

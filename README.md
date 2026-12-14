@@ -6,14 +6,14 @@ Status: the admin page, storage, the reader, the CSS and the Google Fonts URL ar
 
 ## What it does
 
-- **Colours.** A colour picker for each colour role the site declares (`primary`, `surface`, ...). Any colour: hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` or `hsl()`/`hsla()`. Colour keywords, `var()` and `url()` are refused.
+- **Colours.** A colour picker for each colour role the site declares (`primary`, `surface`, ...). Any colour: hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` or `hsl()`/`hsla()`, written with commas (`rgb(10, 20, 30)`, `rgba(10, 20, 30, 0.5)`) or with spaces (`rgb(10 20 30)`, `rgb(10 20 30 / 0.5)`), never mixed. Colour keywords, `var()` and `url()` are refused.
 - **Text roles** (the site declares them: headings 1 to 3, body, small, links, ...). For each: font family (any Google Fonts family), weight (100 to 900), italic, letter spacing (em), line height, case (none, upper, lower, capitalise), colour, and **size as a step on the site's fluid type scale**: the page offers the declared steps, never a raw size.
 - **Shapes, links and buttons.** Corner radius (px), border width (px), underline on or off, the link hover colour, the button corner radius (px) and the button hover colour. Nothing else. Spacing and layout are not exposed.
 - **No contrast guard.** A colour pair that fails WCAG is saved as chosen.
 - **Defaults come from the site.** The site declares each role's default (its design's value) in the plugin options. Nothing saved gives exactly the site's design.
 - **Overrides only.** Storage holds what differs from the defaults. A value saved equal to the default is dropped, so that setting follows the site again if the site's default changes. The reader merges the overrides over the defaults.
 - **Saving purges the cache.** The tag is configurable (`cacheTag`, default `appearance`). A failed purge is reported to Paul on the page, never thrown, and the save stands.
-- **Editors and Admins.** Paul signs in as an Editor. `state` needs `settings:read` and `save` needs `content:publish_any`; in EmDash 1.7.1's `@emdash-cms/auth` Permissions map both are Editor-level, so Editors and Admins can change the look and Authors, Contributors and Subscribers cannot. The public cannot reach the routes. A signed-in user without access sees "You don't have access to Appearance."
+- **Editors and Admins.** Paul signs in as an Editor. `state` needs `settings:read` and `save` needs `content:publish_any`; in EmDash 1.7.1's `@emdash-cms/auth` Permissions map both are Editor-level, so Editors and Admins can change the look and Authors, Contributors and Subscribers cannot. The public cannot reach the routes. A signed-in user without access sees "You don't have access to Appearance." Every admin role sees the **Appearance** item in the admin navigation: EmDash 1.7.1 has no per-page role filter for a plugin's pages, so Authors, Contributors and Subscribers who open it get that access message instead of the page.
 
 ## The admin page: a React page, not `settingsSchema`
 
@@ -103,6 +103,8 @@ import { getAppearance } from '@losrc/emdash-plugin-appearance';
 import { appearanceOptions } from './appearance';
 
 export const onRequest = defineMiddleware(async (context, next) => {
+  // The admin and its API do not show the site's appearance.
+  if (context.url.pathname.startsWith('/_emdash')) return next();
   context.locals.appearance = await getAppearance(appearanceOptions);
   return next();
 });
@@ -154,7 +156,7 @@ If the site sets a Content Security Policy, the inline `<style>` needs a nonce o
 }
 ```
 
-A chosen font that fails to load falls back to the **theme's own family for that role**, then to `fallbackFamilies`, so an unknown family never breaks the page. A font Google Fonts is known not to serve (see below) is not even in the stack: the theme's own family comes first.
+A chosen font that fails to load falls back to the **theme's own family for that role**, then to `fallbackFamilies`, so an unknown family never breaks the page. A family Google Fonts does not know (see below) is not even in the stack: the theme's own family comes first. A family Google knows but not in the chosen weight or italic stays in the stack, and Google's nearest weight is used.
 
 **Injection.** Every value is checked as it is written (the same checks as on save). A value that does not pass is left out, so even a stored document that was tampered with, or an appearance built by hand, writes nothing but plain values: the output holds no `<`, `>` or `}` but the last, and family names are only letters, digits, spaces and hyphens inside double quotes. It is safe in `set:html` on a `<style>`.
 
@@ -162,7 +164,14 @@ A chosen font that fails to load falls back to the **theme's own family for that
 
 `googleFontsHref(appearance)` returns one `https://fonts.googleapis.com/css2?...&display=swap` URL for every family, weight and italic in use (families in alphabetical order, axis tuples sorted, so the same choices give the same URL), or `null` when nothing needs Google. Families listed in `selfHostedFamilies` are left out.
 
-Google answers a css2 request with a 400 for a family, weight or italic it does not serve, and one bad family in a combined URL fails the whole stylesheet. So **on save** the plugin asks Google (`network:request`, limited to `fonts.googleapis.com`) about each family, weight and italic the save newly asks for (only what the site's own design does not already use). **An unknown font never blocks the save.** What Google does not serve is saved anyway and flagged: the flag is stored with the choice (`unavailableFonts`, the families and variants that failed), the admin page shows it as a notice ("Google Fonts doesn't know Lora (700 italic); the site's own font is used instead."), and `googleFontsHref` and `appearanceToCss` leave it out, so the rest of the fonts still load and the text falls back to the theme's own font. The flag is worked out afresh on every save, so a corrected name clears it. `readAppearance` and `getAppearance` return it as `appearance.unavailableFonts`. If Google cannot be reached (a timeout of 5 s, an error, a 5xx), the save goes ahead with no flag and the page says the check was skipped; the page then falls back to the theme's font if the choice was wrong.
+The theme's own family for each role is in the link too, at the weight and italic the theme gives that role, whenever the chosen family is another or is flagged (below). It is what the stack falls back to, so it has to load. A theme family listed in `selfHostedFamilies` is left out.
+
+Google answers a css2 request with a 400 for a family, weight or italic it does not serve. In a combined URL it serves the valid families and ignores the bad ones, unless none is valid, so a bad font does not on its own break the link. The check on save exists anyway, to tell Paul: without it a misspelt family would silently show the theme's font and he would not know why. So **on save** the plugin asks Google (`network:request`, limited to `fonts.googleapis.com`) about each family, weight and italic the save newly asks for (only what the site's own design does not already use). **An unknown font never blocks the save.** When a family with its weights is refused, the plugin asks for the bare family to tell two cases apart, and stores what it found with the choice:
+
+- **The family is unknown** (a misspelling, or the wrong case: Google's names are case-sensitive). `unknownFamilies` holds it. The page says "Google Fonts doesn't know 'lato' (names are case-sensitive, e.g. 'Lato'); the site's own font is used instead." `googleFontsHref` and `appearanceToCss` leave the family out, so the text falls back to the theme's own font.
+- **The family is known, but not that weight or italic.** `unavailableFonts` holds the variants Google refused (each variant is asked about on its own, so only the ones it refused are flagged). The page says "Lobster has no 700 weight on Google Fonts; the nearest weight Google serves is used." The family stays in the CSS stack and is asked for in the link without the refused variants (bare, as Google gives it, when none is left), so Google's nearest weight is used.
+
+The flags are worked out afresh on every save, so a corrected name clears them. `readAppearance` and `getAppearance` return them as `appearance.unknownFamilies` and `appearance.unavailableFonts`. If Google cannot be reached (a timeout of 5 s, an error, a 5xx), the save goes ahead with no flag and the page says the check was skipped; the page then falls back to the theme's font if the choice was wrong.
 
 ## Cache
 

@@ -113,6 +113,9 @@ export interface Overrides {
 export interface ResolvedTextStyle extends TextStyle {
   /** The site's own family for this role, tried after the chosen one so a font that fails to load falls back to the theme's. */
   themeFamily: string;
+  /** The weight and italic the site gives this role, so the theme font is loaded as the site uses it. */
+  themeWeight: number;
+  themeItalic: boolean;
 }
 
 /** The resolved choices, as the reader returns them: plain data, safe for `Astro.locals`. */
@@ -127,8 +130,14 @@ export interface Appearance {
   fallbackFamilies: string[];
   selfHostedFamilies: string[];
   /**
-   * What Google Fonts did not serve when this was saved. Left out of the Google Fonts link, and a text
-   * role that uses one falls back to the theme's own font.
+   * Weights and italics Google Fonts did not serve for a family it does know, as found when this was
+   * saved. Left out of the Google Fonts link (the family is asked for without them, so Google gives its
+   * nearest) and the family stays in the CSS stack.
    */
   unavailableFonts: FontRequest[];
+  /**
+   * Families Google Fonts does not know at all, as found when this was saved (a misspelling, or the
+   * wrong case). Left out of the link and the CSS stack, so the role uses the site's own font.
+   */
+  unknownFamilies: string[];
 }

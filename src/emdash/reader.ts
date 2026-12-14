@@ -15,6 +15,7 @@ import { PLUGIN_ID } from '../constants';
  * import { appearanceOptions } from './appearance';
  *
  * export const onRequest = defineMiddleware(async (context, next) => {
+ *   if (context.url.pathname.startsWith('/_emdash')) return next();
  *   context.locals.appearance = await getAppearance(appearanceOptions);
  *   return next();
  * });

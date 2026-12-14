@@ -1,4 +1,4 @@
-import { normaliseOptions, readOverrides, readUnavailableFonts, resolveAppearance } from './appearance';
+import { normaliseOptions, readOverrides, readUnavailableFonts, readUnknownFamilies, resolveAppearance } from './appearance';
 import type { StoredAppearance } from './storage-keys';
 import type { Appearance, AppearanceOptions } from './types';
 
@@ -9,6 +9,6 @@ import type { Appearance, AppearanceOptions } from './types';
  */
 export function readAppearance(options: AppearanceOptions, stored: StoredAppearance | unknown | null): Appearance {
   const normalised = normaliseOptions(options);
-  const document = typeof stored === 'object' && stored !== null ? (stored as { overrides?: unknown; unavailableFonts?: unknown }) : {};
-  return resolveAppearance(normalised, readOverrides(normalised, document.overrides), readUnavailableFonts(document.unavailableFonts));
+  const document = typeof stored === 'object' && stored !== null ? (stored as { overrides?: unknown; unavailableFonts?: unknown; unknownFamilies?: unknown }) : {};
+  return resolveAppearance(normalised, readOverrides(normalised, document.overrides), readUnavailableFonts(document.unavailableFonts), readUnknownFamilies(document.unknownFamilies));
 }

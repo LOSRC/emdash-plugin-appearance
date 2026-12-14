@@ -55,7 +55,7 @@ describe('resolveAppearance', () => {
   it('gives the declared defaults when nothing is saved', () => {
     const appearance = resolveAppearance(options, emptyOverrides());
     expect(appearance.colors).toEqual({ primary: '#7a3e9d', surface: '#ffffff', text: '#222222' });
-    expect(appearance.text.h1).toEqual({ ...sampleOptions.textRoles[0]!.defaults, themeFamily: 'Cormorant Garamond' });
+    expect(appearance.text.h1).toEqual({ ...sampleOptions.textRoles[0]!.defaults, themeFamily: 'Cormorant Garamond', themeWeight: 400, themeItalic: false });
     expect(appearance.shape).toEqual({ radius: 6, borderWidth: 1 });
     expect(appearance.links).toEqual({ underline: true, hoverColor: '#5a2d73' });
     expect(appearance.buttons).toEqual({ radius: 6, hoverColor: '#5a2d73' });
@@ -188,5 +188,56 @@ describe('checkOverrides', () => {
 
   it('accepts an empty object as "reset everything"', () => {
     expect(checkOverrides(options, {})).toEqual({ ok: true, overrides: emptyOverrides() });
+  });
+});
+
+describe('keys that name something on every object', () => {
+  const options = normaliseOptions(sampleOptions);
+  const parse = (json: string) => JSON.parse(json) as unknown;
+
+  it.each(['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf'])('%s as a setting is refused as a field, not run', (key) => {
+    const body = parse(`{ "text": { "h1": { "${key}": "x" } }, "shape": { "${key}": 1 }, "links": { "${key}": 1 }, "buttons": { "${key}": 1 } }`);
+    const result = checkOverrides(options, body);
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        { path: `text.h1.${key}`, message: 'not a setting' },
+        { path: `shape.${key}`, message: 'not a setting' },
+        { path: `links.${key}`, message: 'not a setting' },
+        { path: `buttons.${key}`, message: 'not a setting' },
+      ],
+    });
+  });
+
+  it.each(['__proto__', 'constructor', 'toString'])('%s as a role or section is refused, never stored', (key) => {
+    const result = checkOverrides(options, parse(`{ "colors": { "${key}": "#fff" }, "text": { "${key}": { "weight": 700 } }, "${key}": {} }`));
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        { path: key, message: 'not a section' },
+        { path: `colors.${key}`, message: 'not a colour role of this site' },
+        { path: `text.${key}`, message: 'not a text role of this site' },
+      ],
+    });
+  });
+
+  it('are not mistaken for stored settings when reading what is stored', () => {
+    const stored = parse('{ "colors": { "__proto__": "#fff", "constructor": "#fff" }, "text": { "h1": { "__proto__": { "weight": 700 }, "toString": 1 } }, "shape": { "constructor": 1 } }');
+    expect(readOverrides(options, stored)).toEqual(emptyOverrides());
+    expect(({} as Record<string, unknown>).weight).toBeUndefined();
+  });
+
+  it('do not leak into the resolved appearance when a site names a role after one', () => {
+    const odd = normaliseOptions({
+      ...sampleOptions,
+      colors: [{ role: 'constructor', label: 'Odd', default: '#101010' }],
+      textRoles: [{ ...sampleOptions.textRoles[0]!, role: 'tostring' }],
+    });
+    const appearance = resolveAppearance(odd, emptyOverrides());
+    expect(appearance.colors.constructor).toBe('#101010');
+    expect(appearance.text.tostring!.family).toBe('Cormorant Garamond');
+    const saved = checkOverrides(odd, { colors: { constructor: '#202020' } });
+    expect(saved).toEqual({ ok: true, overrides: { ...emptyOverrides(), colors: { constructor: '#202020' } } });
+    expect(resolveAppearance(odd, (saved as { overrides: ReturnType<typeof emptyOverrides> }).overrides).colors.constructor).toBe('#202020');
   });
 });

@@ -3,7 +3,7 @@
  * defaults with saved overrides, the CSS and the Google Fonts URL. Exported as
  * `@losrc/emdash-plugin-appearance/core`.
  */
-export { checkOverrides, DEFAULT_CACHE_TAG, describeErrors, emptyOverrides, normaliseOptions, readOverrides, readUnavailableFonts, resolveAppearance } from './appearance';
+export { checkOverrides, DEFAULT_CACHE_TAG, describeErrors, emptyOverrides, normaliseOptions, readOverrides, readUnavailableFonts, readUnknownFamilies, resolveAppearance } from './appearance';
 export type { CheckResult, FieldError } from './appearance';
 export { appearanceToCss } from './css';
 export { familyHref, googleFontsHref, googleFontsRequests } from './fonts';

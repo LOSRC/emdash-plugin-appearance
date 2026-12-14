@@ -82,14 +82,17 @@ describe('appearanceToCss', () => {
     expect(declarations(css)['--font-body-family']).toBe('"Lato",system-ui,sans-serif');
   });
 
-  it('drops a chosen font Google did not serve, so the stack falls back to the theme font', () => {
-    const appearance = resolveAppearance(options, { ...emptyOverrides(), text: { h1: { family: 'Lora', weight: 700 }, body: { family: 'Abel' } } }, [
-      { family: 'Lora', variants: [{ weight: 700, italic: false }] },
-    ]);
+  it('drops a chosen family Google does not know, so the stack falls back to the theme font', () => {
+    const appearance = resolveAppearance(options, { ...emptyOverrides(), text: { h1: { family: 'lora', weight: 700 }, body: { family: 'Abel' } } }, [], ['lora']);
     const d = declarations(appearanceToCss(appearance));
     expect(d['--font-h1-family']).toBe('"Cormorant Garamond",system-ui,sans-serif');
     // A font Google did serve is still chosen.
     expect(d['--font-body-family']).toBe('"Abel","Lato",system-ui,sans-serif');
+  });
+
+  it('keeps a chosen family Google knows when only a weight of it was refused: the nearest weight is used', () => {
+    const appearance = resolveAppearance(options, { ...emptyOverrides(), text: { h1: { family: 'Lobster', weight: 700 } } }, [{ family: 'Lobster', variants: [{ weight: 700, italic: false }] }]);
+    expect(declarations(appearanceToCss(appearance))['--font-h1-family']).toBe('"Lobster","Cormorant Garamond",system-ui,sans-serif');
   });
 
   it('keeps a chosen family when only a different weight of it was refused', () => {

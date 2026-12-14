@@ -91,6 +91,7 @@ describe('the save route', () => {
       overrides: { colors: { primary: '#ff0000' }, text: {}, shape: { radius: 12 }, links: {}, buttons: {} },
       updatedAt: NOW.toISOString(),
       unavailableFonts: [],
+      unknownFamilies: [],
     });
     expect(purges).toEqual([['appearance']]);
     expect(result).toMatchObject({ saved: true, purge: { ok: true }, updatedAt: NOW.toISOString() });
@@ -109,6 +110,14 @@ describe('the save route', () => {
     await save({ overrides: { colors: { primary: '#111111', surface: '#222222' } } });
     await save({ overrides: { colors: { primary: '#333333' } } });
     expect(memory.state()!.overrides).toEqual({ colors: { primary: '#333333' }, text: {}, shape: {}, links: {}, buttons: {} });
+  });
+
+  it.each(['__proto__', 'constructor', 'toString'])('answers 400, not 500, and stores nothing, for a request that sets %s', async (key) => {
+    const { save, memory, purges } = setup();
+    const body = JSON.parse(`{ "overrides": { "text": { "h1": { "${key}": "x" } }, "shape": { "${key}": 1 } } }`) as unknown;
+    await expect(save(body)).rejects.toMatchObject({ status: 400, message: expect.stringContaining(`shape.${key}`) });
+    expect(memory.state()).toBeNull();
+    expect(purges).toEqual([]);
   });
 
   it('rejects invalid values with every reason, storing and purging nothing', async () => {
@@ -186,30 +195,87 @@ describe('the Google Fonts check on save', () => {
     expect(result.fonts).toBe('checked');
   });
 
-  it('saves a family or weight Google does not have anyway, flagged, and leaves it out of the link', async () => {
+  // Google answers 400 for a request it cannot serve whole. A fake that serves the bare family and
+  // refuses what asks for a weight is a family Google knows without that weight.
+  const knowsFamilyNotWeight = (url: string) => ({ status: url.includes('wght@') ? 400 : 200 });
+
+  it('saves a family Google does not know anyway, flagged unknown, and leaves it out of the link and the stack', async () => {
     const { save, memory, purges, state } = setup({ fonts: () => ({ status: 400 }) });
     const result = await save(lora);
-    expect(result).toMatchObject({
-      saved: true,
-      fonts: 'checked',
-      unavailableFonts: [{ family: 'Lora', variants: [{ weight: 700, italic: true }] }],
-    });
+    expect(result).toMatchObject({ saved: true, fonts: 'checked', unavailableFonts: [], unknownFamilies: ['Lora'] });
+    // The family with its variants was refused; the bare family was asked about to tell the two apart.
+    expect(memory.requests).toEqual([
+      'https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,700&display=swap',
+      'https://fonts.googleapis.com/css2?family=Lora&display=swap',
+    ]);
     // Stored with the choice, so the page and the site's reader both know.
     expect(memory.state()).toMatchObject({
       overrides: { text: { h1: { family: 'Lora', weight: 700, italic: true } } },
-      unavailableFonts: [{ family: 'Lora', variants: [{ weight: 700, italic: true }] }],
+      unavailableFonts: [],
+      unknownFamilies: ['Lora'],
     });
     expect(purges).toEqual([['appearance']]);
     expect(googleFontsHref(result.appearance)).not.toContain('Lora');
+    // The theme font stands in, and it loads.
+    expect(googleFontsHref(result.appearance)).toContain('family=Cormorant+Garamond:wght@400');
     expect(appearanceToCss(result.appearance)).toContain('--font-h1-family:"Cormorant Garamond",system-ui,sans-serif');
     // The page sees it again on load.
+    expect((await state()).appearance.unknownFamilies).toEqual(['Lora']);
+  });
+
+  it('keeps a family Google knows when only the weight or italic is not served, flagging just that variant', async () => {
+    const { save, memory, state } = setup({ fonts: knowsFamilyNotWeight });
+    const result = await save(lora);
+    expect(memory.requests).toEqual([
+      'https://fonts.googleapis.com/css2?family=Lora:ital,wght@1,700&display=swap',
+      'https://fonts.googleapis.com/css2?family=Lora&display=swap',
+    ]);
+    expect(result).toMatchObject({
+      saved: true,
+      unavailableFonts: [{ family: 'Lora', variants: [{ weight: 700, italic: true }] }],
+      unknownFamilies: [],
+    });
+    expect(memory.state()).toMatchObject({ unavailableFonts: [{ family: 'Lora', variants: [{ weight: 700, italic: true }] }], unknownFamilies: [] });
+    // The family is asked for as Google has it, and stays in the stack.
+    expect(googleFontsHref(result.appearance)).toBe(
+      'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400&family=Lato:wght@400;700&family=Lora&display=swap',
+    );
+    expect(appearanceToCss(result.appearance)).toContain('--font-h1-family:"Lora","Cormorant Garamond",system-ui,sans-serif');
     expect((await state()).appearance.unavailableFonts).toEqual([{ family: 'Lora', variants: [{ weight: 700, italic: true }] }]);
   });
 
-  it('flags only the families Google refused; the others still load', async () => {
+  it('flags only the variants Google refused when a family is asked for several', async () => {
+    // Lora is served at 400 but not at 700 or 900.
+    const fonts = (url: string) => ({ status: /wght@[^&]*(700|900)/.test(url) ? 400 : 200 });
+    const { save, memory } = setup({ fonts });
+    const result = await save({ overrides: { text: { h1: { family: 'Lora', weight: 700 }, body: { family: 'Lora', weight: 400 }, links: { family: 'Lora', weight: 900 } } } });
+    expect(result.unavailableFonts).toEqual([
+      {
+        family: 'Lora',
+        variants: [
+          { weight: 700, italic: false },
+          { weight: 900, italic: false },
+        ],
+      },
+    ]);
+    expect(result.unknownFamilies).toEqual([]);
+    // The family asked for whole (refused), bare (served), then each variant on its own.
+    expect(memory.requests).toHaveLength(2 + 3);
+    expect(googleFontsHref(result.appearance)).toContain('family=Lora:wght@400&');
+    expect(googleFontsHref(result.appearance)).toMatch(/family=Lora:wght@400&display/);
+  });
+
+  it('treats the family as unchecked, not unknown, when the bare family cannot be asked about', async () => {
+    const fonts = (url: string) => (url.includes('wght@') ? { status: 400 } : { status: 503 });
+    const { save } = setup({ fonts });
+    expect(await save(lora)).toMatchObject({ saved: true, fonts: 'skipped', unavailableFonts: [], unknownFamilies: [] });
+  });
+
+  it('flags only the families Google does not know; the others still load', async () => {
     const { save } = setup({ fonts: (url) => ({ status: url.includes('Nowhere') ? 400 : 200 }) });
     const result = await save({ overrides: { text: { h1: { family: 'Nowhere Sans' }, body: { family: 'Lora' } } } });
-    expect(result.unavailableFonts.map((request: { family: string }) => request.family)).toEqual(['Nowhere Sans']);
+    expect(result.unknownFamilies).toEqual(['Nowhere Sans']);
+    expect(result.unavailableFonts).toEqual([]);
     expect(googleFontsHref(result.appearance)).toContain('family=Lora');
     expect(googleFontsHref(result.appearance)).not.toContain('Nowhere');
   });
@@ -219,13 +285,15 @@ describe('the Google Fonts check on save', () => {
     await save(lora);
     const result = await save({ overrides: { colors: { primary: '#101010' } } });
     expect(result.unavailableFonts).toEqual([]);
+    expect(result.unknownFamilies).toEqual([]);
     expect(memory.state()!.unavailableFonts).toEqual([]);
+    expect(memory.state()!.unknownFamilies).toEqual([]);
   });
 
   it('saves anyway when the check cannot be made: a failed request, a server error, a hang or no network', async () => {
     for (const fonts of [() => new Error('offline'), () => ({ status: 503 })] as const) {
       const { save, memory } = setup({ fonts });
-      expect(await save(lora)).toMatchObject({ saved: true, fonts: 'skipped', unavailableFonts: [] });
+      expect(await save(lora)).toMatchObject({ saved: true, fonts: 'skipped', unavailableFonts: [], unknownFamilies: [] });
       expect(memory.state()).not.toBeNull();
     }
     const offline = setup();

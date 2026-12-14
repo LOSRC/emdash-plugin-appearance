@@ -74,14 +74,23 @@ export function readFailure(status: number, body: unknown, fallback: string): Ap
   return { status, message, errors };
 }
 
-const describeVariant = (variant: { weight: number; italic: boolean }) => `${variant.weight}${variant.italic ? ' italic' : ''}`;
+const describeVariant = (variant: { weight: number; italic: boolean }) => (variant.italic ? `${variant.weight} italic` : `${variant.weight} weight`);
+
+/** A family name with each word capitalised, which is how Google writes most of them. */
+const titleCase = (name: string) => name.replace(/(^|[ -])([a-z])/g, (_, before: string, letter: string) => `${before}${letter.toUpperCase()}`);
 
 /** One sentence for each font Google Fonts did not serve when the appearance was saved. */
-export function unavailableFontsNotice(unavailable: FontRequest[]): string[] {
-  return unavailable.map((request) => {
-    const variants = [...request.variants].sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic)).map(describeVariant);
-    return `Google Fonts doesn't know ${request.family} (${variants.join(', ')}); the site's own font is used instead.`;
+export function unavailableFontsNotice(unavailable: FontRequest[], unknownFamilies: string[]): string[] {
+  const unknown = unknownFamilies.map((family) => {
+    const suggestion = titleCase(family);
+    const hint = suggestion === family ? 'check the spelling; names are case-sensitive' : `names are case-sensitive, e.g. '${suggestion}'`;
+    return `Google Fonts doesn't know '${family}' (${hint}); the site's own font is used instead.`;
   });
+  const variants = unavailable.map((request) => {
+    const missing = [...request.variants].sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic)).map(describeVariant);
+    return `${request.family} has no ${missing.join(', ')} on Google Fonts; the nearest weight Google serves is used.`;
+  });
+  return [...unknown, ...variants];
 }
 
 /** What `<input type="color">` can show: `#rrggbb`. A colour it cannot show (`rgb()`, `hsl()`) gives black; the text box beside it still has the real value. */
