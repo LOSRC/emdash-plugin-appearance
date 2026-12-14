@@ -1,0 +1,66 @@
+{
+  "name": "@losrc/emdash-plugin-appearance",
+  "version": "0.1.0",
+  "description": "Appearance for EmDash: an admin page for a site's colours, Google Fonts and text styles, saved as overrides and applied as CSS variables over a LOSRC design-system theme",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.1.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LOSRC/emdash-plugin-appearance.git"
+  },
+  "keywords": [
+    "emdash",
+    "emdash-plugin",
+    "astro",
+    "theme",
+    "google-fonts",
+    "cloudflare"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    },
+    "./core/testing": {
+      "types": "./dist/core/testing.d.ts",
+      "default": "./dist/core/testing.js"
+    },
+    "./admin": "./src/admin/index.tsx",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src/admin",
+    "!src/admin/*.test.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepare": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "peerDependencies": {
+    "emdash": ">=1.7.1 <2",
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "emdash": "1.7.1",
+    "react": "^19.0.0",
+    "tsdown": "0.23.3",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}
