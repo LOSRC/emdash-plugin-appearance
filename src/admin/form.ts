@@ -3,13 +3,15 @@
  * messages find their fields. Plain TypeScript with type-only imports, so the host bundles it with the
  * page and the tests run it in Node.
  */
-import type { Appearance, LinkStyle, Shape, TextStyle } from '../core/types';
+import type { FieldError } from '../core/appearance';
+import type { Appearance, ButtonStyle, FontRequest, LinkStyle, Shape, TextStyle } from '../core/types';
 
 export interface FormValues {
   colors: Record<string, string>;
   text: Record<string, TextStyle>;
   shape: Shape;
   links: LinkStyle;
+  buttons: ButtonStyle;
 }
 
 /** The editable fields of a resolved appearance, copied. */
@@ -27,27 +29,59 @@ export function formValues(appearance: Appearance): FormValues {
       size: style.size,
     };
   }
-  return { colors: { ...appearance.colors }, text, shape: { ...appearance.shape }, links: { ...appearance.links } };
+  return { colors: { ...appearance.colors }, text, shape: { ...appearance.shape }, links: { ...appearance.links }, buttons: { ...appearance.buttons } };
 }
 
 /** The body of a save. The server keeps only what differs from the site's defaults. */
 export function saveBody(values: FormValues): { overrides: FormValues } {
-  return { overrides: { colors: values.colors, text: values.text, shape: values.shape, links: values.links } };
+  return { overrides: { colors: values.colors, text: values.text, shape: values.shape, links: values.links, buttons: values.buttons } };
 }
 
+/** The form's fields a server error can name. */
+const FIELD_PATH = /^(?:colors|text|shape|links|buttons)(?:\.[A-Za-z0-9-]+)+$/;
+
 /**
- * The server lists problems as `path: reason`. Those that name a field are shown by it; the rest
- * (Google Fonts not having a family, for one) are shown together.
+ * The server lists problems as `{ path, message }`. Those whose path names a field are shown by it;
+ * the rest are shown together.
  */
-export function errorsByField(errors: string[]): { fields: Record<string, string>; general: string[] } {
+export function errorsByField(errors: FieldError[]): { fields: Record<string, string>; general: string[] } {
   const fields: Record<string, string> = {};
   const general: string[] = [];
   for (const error of errors) {
-    const match = /^((?:colors|text|shape|links)(?:\.[A-Za-z0-9-]+)+): (.*)$/.exec(error);
-    if (match) fields[match[1]!] = match[2]!;
-    else general.push(error);
+    if (FIELD_PATH.test(error.path)) fields[error.path] = error.message;
+    else general.push(error.path ? `${error.path}: ${error.message}` : error.message);
   }
   return { fields, general };
+}
+
+export interface ApiFailure {
+  status: number;
+  message: string;
+  /** The `{ path, message }` list of a rejected save; empty for any other failure. */
+  errors: FieldError[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** What went wrong in a failed plugin route response, from its status and parsed JSON body (null when the body was not JSON). */
+export function readFailure(status: number, body: unknown, fallback: string): ApiFailure {
+  // EmDash answers 403 when the signed-in user's role is below the route's permission.
+  if (status === 403) return { status, message: "You don't have access to Appearance.", errors: [] };
+  const error = isRecord(body) && isRecord(body.error) ? body.error : {};
+  const message = typeof error.message === 'string' && error.message ? error.message : fallback;
+  const listed = isRecord(error.details) && Array.isArray(error.details.errors) ? error.details.errors : [];
+  const errors = listed.filter((entry): entry is FieldError => isRecord(entry) && typeof entry.path === 'string' && typeof entry.message === 'string');
+  return { status, message, errors };
+}
+
+const describeVariant = (variant: { weight: number; italic: boolean }) => `${variant.weight}${variant.italic ? ' italic' : ''}`;
+
+/** One sentence for each font Google Fonts did not serve when the appearance was saved. */
+export function unavailableFontsNotice(unavailable: FontRequest[]): string[] {
+  return unavailable.map((request) => {
+    const variants = [...request.variants].sort((a, b) => a.weight - b.weight || Number(a.italic) - Number(b.italic)).map(describeVariant);
+    return `Google Fonts doesn't know ${request.family} (${variants.join(', ')}); the site's own font is used instead.`;
+  });
 }
 
 /** What `<input type="color">` can show: `#rrggbb`. A colour it cannot show (`rgb()`, `hsl()`) gives black; the text box beside it still has the real value. */

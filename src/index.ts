@@ -11,7 +11,8 @@
 import { definePlugin, type PluginDescriptor } from 'emdash';
 import { normaliseOptions } from './core/appearance';
 import type { AppearanceOptions } from './core/types';
-import { ADMIN_ENTRY, buildPluginDefinition, PLUGIN_ID, PLUGIN_VERSION, type AppearancePluginHooks } from './plugin';
+import { ADMIN_ENTRY, ADMIN_PAGES, PLUGIN_ID } from './constants';
+import { buildPluginDefinition, PLUGIN_VERSION, type AppearancePluginHooks } from './plugin';
 
 export { PLUGIN_ID, PLUGIN_VERSION };
 export type { AppearancePluginHooks };
@@ -23,7 +24,10 @@ export { DEFAULT_CACHE_TAG } from './core/appearance';
 export type {
   Appearance,
   AppearanceOptions,
+  ButtonStyle,
   ColourRoleDeclaration,
+  FontRequest,
+  FontVariant,
   LinkStyle,
   Overrides,
   ResolvedTextStyle,
@@ -41,7 +45,7 @@ export function appearancePlugin(options: AppearanceOptions): PluginDescriptor<A
     format: 'native',
     entrypoint: '@losrc/emdash-plugin-appearance',
     adminEntry: ADMIN_ENTRY,
-    adminPages: [{ path: '/appearance', label: 'Appearance', icon: 'palette' }],
+    adminPages: ADMIN_PAGES.map((page) => ({ ...page })),
     options: normaliseOptions(options),
   };
 }

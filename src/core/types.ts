@@ -30,6 +30,24 @@ export interface LinkStyle {
   hoverColor: string;
 }
 
+/** Buttons: their corner radius (px) and the colour they take on hover. */
+export interface ButtonStyle {
+  radius: number;
+  hoverColor: string;
+}
+
+/** One weight and italic combination of a family. */
+export interface FontVariant {
+  weight: number;
+  italic: boolean;
+}
+
+/** One family and the weight and italic combinations asked of it. */
+export interface FontRequest {
+  family: string;
+  variants: FontVariant[];
+}
+
 export interface ColourRoleDeclaration {
   /** Lower-case, hyphenated: becomes `--color-<role>`. */
   role: string;
@@ -65,6 +83,8 @@ export interface AppearanceOptions {
   steps: StepDeclaration[];
   shape: Shape;
   links: LinkStyle;
+  /** Buttons. `radius` is optional here: left out, it is the shape radius above. */
+  buttons: { radius?: number; hoverColor: string };
   /** Generic or family names put after a chosen font, so a font that fails to load falls back. Default `system-ui`, `sans-serif`. */
   fallbackFamilies?: string[];
   /** Families the theme serves itself: never put in the Google Fonts link, never checked on save. */
@@ -73,12 +93,21 @@ export interface AppearanceOptions {
   cacheTag?: string;
 }
 
+/** The declaration after {@link normaliseOptions}: every optional part has its value, so nothing needs a `!`. */
+export type NormalisedOptions = Omit<AppearanceOptions, 'buttons' | 'fallbackFamilies' | 'selfHostedFamilies' | 'cacheTag'> & {
+  buttons: ButtonStyle;
+  fallbackFamilies: string[];
+  selfHostedFamilies: string[];
+  cacheTag: string;
+};
+
 /** What is stored: only what differs from the site's defaults. */
 export interface Overrides {
   colors: Record<string, string>;
   text: Record<string, Partial<TextStyle>>;
   shape: Partial<Shape>;
   links: Partial<LinkStyle>;
+  buttons: Partial<ButtonStyle>;
 }
 
 export interface ResolvedTextStyle extends TextStyle {
@@ -92,8 +121,14 @@ export interface Appearance {
   text: Record<string, ResolvedTextStyle>;
   shape: Shape;
   links: LinkStyle;
+  buttons: ButtonStyle;
   /** Step name to custom property. */
   steps: Record<string, string>;
   fallbackFamilies: string[];
   selfHostedFamilies: string[];
+  /**
+   * What Google Fonts did not serve when this was saved. Left out of the Google Fonts link, and a text
+   * role that uses one falls back to the theme's own font.
+   */
+  unavailableFonts: FontRequest[];
 }

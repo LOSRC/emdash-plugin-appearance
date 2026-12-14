@@ -34,4 +34,5 @@ export const sampleOptions: AppearanceOptions = {
   ],
   shape: { radius: 6, borderWidth: 1 },
   links: { underline: true, hoverColor: '#5a2d73' },
+  buttons: { radius: 6, hoverColor: '#5a2d73' },
 };

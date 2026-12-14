@@ -8,16 +8,16 @@ Status: the admin page, storage, the reader, the CSS and the Google Fonts URL ar
 
 - **Colours.** A colour picker for each colour role the site declares (`primary`, `surface`, ...). Any colour: hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` or `hsl()`/`hsla()`. Colour keywords, `var()` and `url()` are refused.
 - **Text roles** (the site declares them: headings 1 to 3, body, small, links, ...). For each: font family (any Google Fonts family), weight (100 to 900), italic, letter spacing (em), line height, case (none, upper, lower, capitalise), colour, and **size as a step on the site's fluid type scale**: the page offers the declared steps, never a raw size.
-- **Shapes and links.** Corner radius (px), border width (px), underline on or off, and the link hover colour. Nothing else. Spacing and layout are not exposed.
+- **Shapes, links and buttons.** Corner radius (px), border width (px), underline on or off, the link hover colour, the button corner radius (px) and the button hover colour. Nothing else. Spacing and layout are not exposed.
 - **No contrast guard.** A colour pair that fails WCAG is saved as chosen.
 - **Defaults come from the site.** The site declares each role's default (its design's value) in the plugin options. Nothing saved gives exactly the site's design.
 - **Overrides only.** Storage holds what differs from the defaults. A value saved equal to the default is dropped, so that setting follows the site again if the site's default changes. The reader merges the overrides over the defaults.
 - **Saving purges the cache.** The tag is configurable (`cacheTag`, default `appearance`). A failed purge is reported to Paul on the page, never thrown, and the save stands.
-- **Admin-only.** Both routes need `plugins:manage` (the admin role). The public cannot reach them, and an editor without the admin role cannot.
+- **Editors and Admins.** Paul signs in as an Editor. `state` needs `settings:read` and `save` needs `content:publish_any`; in EmDash 1.7.1's `@emdash-cms/auth` Permissions map both are Editor-level, so Editors and Admins can change the look and Authors, Contributors and Subscribers cannot. The public cannot reach the routes. A signed-in user without access sees "You don't have access to Appearance."
 
 ## The admin page: a React page, not `settingsSchema`
 
-EmDash offers two ways to give a plugin a settings screen. This plugin uses a **React admin page** (`./admin`, source, mounted at `/_emdash/admin/plugins/appearance/appearance`). Why:
+EmDash offers two ways to give a plugin a settings screen. This plugin uses a **React admin page** (`./admin`, built into `dist/admin` with the rest of the package and mounted at `/_emdash/admin/plugins/appearance/appearance`; React and `emdash/plugin-utils` are the host's, not bundled). Why:
 
 - `admin.settingsSchema` (the auto-generated form) knows `secret`, `boolean` and `number` fields. It has no colour picker, no text field and no list of fields built from the site's own roles, which is what this page is.
 - Block Kit (the declarative alternative) has no colour input either, and the form here is data-driven (one block per declared role) with live validation messages next to each field.
@@ -28,9 +28,9 @@ The page talks to two routes with `apiFetch` from `emdash/plugin-utils`:
 | route (`POST /_emdash/api/plugins/appearance/...`) | does |
 | --- | --- |
 | `state` | the form's declaration, the site's defaults, the saved overrides, the resolved appearance |
-| `save` | body `{ "overrides": { colors, text, shape, links } }` (the complete set; it replaces what is stored); validates, checks Google Fonts, stores, purges |
+| `save` | body `{ "overrides": { colors, text, shape, links, buttons } }` (the complete set; it replaces what is stored); validates, checks Google Fonts, stores (with any fonts Google did not serve), purges. A rejected save answers 400 with `details.errors`: a list of `{ path, message }` |
 
-The pure part of the page (what it sends, how the server's messages find their fields, the colour-picker value) is in `src/admin/form.ts` and is tested. The page itself is not exercised in a browser by this package's tests.
+The pure part of the page (what it sends, how a failure and the server's `{ path, message }` errors find their fields, the unknown-font notice, the colour-picker value) is in `src/admin/form.ts`. Its tests (`src/admin/form.test.ts`) call those functions directly, a deliberate exception to testing only through the plugin's public seams: the page itself is not rendered in a browser by this package's tests, and this is the cheapest way to cover what it does that is not drawing.
 
 ## Install
 
@@ -62,6 +62,7 @@ export const appearanceOptions: AppearanceOptions = {
   ],
   shape: { radius: 6, borderWidth: 1 },
   links: { underline: true, hoverColor: '#5a2d73' },
+  buttons: { radius: 6, hoverColor: '#5a2d73' },
 };
 ```
 
@@ -86,11 +87,12 @@ JSON-serialisable (EmDash serialises plugin options into a virtual module), so n
 | `steps` | `{ name, label?, var }[]`: the fluid type scale steps a size can be, and the theme's custom property for each (`--step-3`). At least one |
 | `shape` | `{ radius, borderWidth }`, px |
 | `links` | `{ underline, hoverColor }` |
+| `buttons` | `{ radius?, hoverColor }`: the button corner radius (px; left out, it is the shape radius at declaration, and then a setting of its own) and the colour on hover |
 | `fallbackFamilies` | what follows a chosen font in `font-family`. Default `['system-ui', 'sans-serif']` |
 | `selfHostedFamilies` | families the theme serves itself: never in the Google Fonts link, never checked on save. Default none |
 | `cacheTag` | the tag saving purges. Default `appearance` |
 
-Limits: weight a whole hundred 100 to 900; letter spacing -0.1 to 0.5 em; line height 0.8 to 3; radius 0 to 64 px; border width 0 to 12 px; family names are letters, digits, spaces and hyphens, up to 60 characters.
+Limits: weight a whole hundred 100 to 900; letter spacing -0.1 to 0.5 em; line height 0.8 to 3; radius (corners and buttons) 0 to 64 px; border width 0 to 12 px; family names are letters, digits, spaces and hyphens, up to 60 characters.
 
 ## Using it on the site
 
@@ -147,10 +149,12 @@ If the site sets a Content Security Policy, the inline `<style>` needs a nonce o
   --border-width: 1px;
   --link-decoration: underline;            /* or none */
   --link-hover-color: #5a2d73;
+  --button-radius: 6px;
+  --button-hover-color: #5a2d73;
 }
 ```
 
-A chosen font that fails to load falls back to the **theme's own family for that role**, then to `fallbackFamilies`, so an unknown family never breaks the page.
+A chosen font that fails to load falls back to the **theme's own family for that role**, then to `fallbackFamilies`, so an unknown family never breaks the page. A font Google Fonts is known not to serve (see below) is not even in the stack: the theme's own family comes first.
 
 **Injection.** Every value is checked as it is written (the same checks as on save). A value that does not pass is left out, so even a stored document that was tampered with, or an appearance built by hand, writes nothing but plain values: the output holds no `<`, `>` or `}` but the last, and family names are only letters, digits, spaces and hyphens inside double quotes. It is safe in `set:html` on a `<style>`.
 
@@ -158,7 +162,7 @@ A chosen font that fails to load falls back to the **theme's own family for that
 
 `googleFontsHref(appearance)` returns one `https://fonts.googleapis.com/css2?...&display=swap` URL for every family, weight and italic in use (families in alphabetical order, axis tuples sorted, so the same choices give the same URL), or `null` when nothing needs Google. Families listed in `selfHostedFamilies` are left out.
 
-Google answers a css2 request with a 400 for a family, weight or italic it does not serve, and one bad family in a combined URL fails the whole stylesheet. So **on save** the plugin asks Google (`network:request`, limited to `fonts.googleapis.com`) about each family, weight and italic the save newly asks for, and rejects the save with the family named if Google does not have it. Only what the site's own design does not already use is checked. If Google cannot be reached (a timeout of 5 s, an error, a 5xx), the save goes ahead and the page says the check was skipped; reading the page then falls back to the theme's font if the choice was wrong.
+Google answers a css2 request with a 400 for a family, weight or italic it does not serve, and one bad family in a combined URL fails the whole stylesheet. So **on save** the plugin asks Google (`network:request`, limited to `fonts.googleapis.com`) about each family, weight and italic the save newly asks for (only what the site's own design does not already use). **An unknown font never blocks the save.** What Google does not serve is saved anyway and flagged: the flag is stored with the choice (`unavailableFonts`, the families and variants that failed), the admin page shows it as a notice ("Google Fonts doesn't know Lora (700 italic); the site's own font is used instead."), and `googleFontsHref` and `appearanceToCss` leave it out, so the rest of the fonts still load and the text falls back to the theme's own font. The flag is worked out afresh on every save, so a corrected name clears it. `readAppearance` and `getAppearance` return it as `appearance.unavailableFonts`. If Google cannot be reached (a timeout of 5 s, an error, a 5xx), the save goes ahead with no flag and the page says the check was skipped; the page then falls back to the theme's font if the choice was wrong.
 
 ## Cache
 

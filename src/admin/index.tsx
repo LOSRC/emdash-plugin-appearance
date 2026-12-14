@@ -3,14 +3,16 @@
  *
  * It uses plain HTML controls (`<input type="color">` for the pickers) and a scoped stylesheet, so it
  * needs only React, which the host provides, and no component library to keep in step with the admin's
- * own. It talks to the plugin's two routes with `apiFetch`, which sends the header EmDash requires.
+ * own. It talks to the plugin's two routes with `apiFetch`, which sends the header EmDash requires. It is built
+ * to `dist/admin` with the rest of the package; React and `emdash/plugin-utils` stay the host's.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { apiFetch, parseApiResponse } from 'emdash/plugin-utils';
+import { apiFetch } from 'emdash/plugin-utils';
+import { ADMIN_PAGES, PLUGIN_ID } from '../constants';
 import type { Appearance, AppearanceOptions, Overrides, TextStyle } from '../core/types';
-import { errorsByField, formValues, saveBody, toPickerHex, type FormValues } from './form';
+import { errorsByField, formValues, readFailure, saveBody, toPickerHex, unavailableFontsNotice, type ApiFailure, type FormValues } from './form';
 
-const BASE = '/_emdash/api/plugins/appearance';
+const BASE = `/_emdash/api/plugins/${PLUGIN_ID}`;
 
 interface Limits {
   weights: number[];
@@ -34,16 +36,26 @@ interface SaveResult {
   appearance: Appearance;
   updatedAt: string;
   purge: { ok: boolean; error?: string };
+  unavailableFonts: Appearance['unavailableFonts'];
   fonts: 'checked' | 'skipped';
 }
 
+/** A failed route call: the message to show and, for a rejected save, which fields were wrong. */
+class ApiError extends Error {
+  constructor(readonly failure: ApiFailure) {
+    super(failure.message);
+  }
+}
+
+/** Calls a plugin route and unwraps EmDash's `{ success, data }` envelope. Throws {@link ApiError} for any non-2xx answer. */
 async function post<T>(route: string, body: unknown, fallback: string): Promise<T> {
   const response = await apiFetch(`${BASE}/${route}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body ?? {}),
   });
-  return parseApiResponse<T>(response, fallback);
+  if (!response.ok) throw new ApiError(readFailure(response.status, await response.json().catch(() => null), fallback));
+  return ((await response.json()) as { data: T }).data;
 }
 
 const css = `
@@ -229,12 +241,14 @@ export function AppearancePage() {
       if (result.fonts === 'skipped') messages.push('Google Fonts could not be asked whether it has these fonts. If a font is wrong the page falls back to the site font.');
       setNotice({ kind, messages });
     } catch (error) {
-      // parseApiResponse throws the server's message; a rejected save carries "Not saved. a; b; c".
-      const text = error instanceof Error ? error.message : 'Could not save';
-      const list = text.replace(/^Not saved\.\s*/, '').split('; ');
-      const { fields, general } = errorsByField(list);
-      setFieldErrors(fields);
-      setNotice({ kind: 'bad', messages: [Object.keys(fields).length > 0 ? 'Not saved. Fix the marked fields.' : 'Not saved.', ...general] });
+      if (error instanceof ApiError && error.failure.errors.length > 0) {
+        // A rejected save lists each problem with the field it is about.
+        const { fields, general } = errorsByField(error.failure.errors);
+        setFieldErrors(fields);
+        setNotice({ kind: 'bad', messages: [Object.keys(fields).length > 0 ? 'Not saved. Fix the marked fields.' : 'Not saved.', ...general] });
+      } else {
+        setNotice({ kind: 'bad', messages: [error instanceof Error ? error.message : 'Could not save'] });
+      }
     } finally {
       setBusy(false);
     }
@@ -249,6 +263,14 @@ export function AppearancePage() {
           Changes apply to the whole site once saved. {state.updatedAt ? `Last saved ${new Date(state.updatedAt).toLocaleString()}.` : 'Nothing saved yet: the site shows its own design.'}
         </p>
       </header>
+
+      {unavailableFontsNotice(state.appearance.unavailableFonts).length > 0 ? (
+        <div className="notice warn" role="status">
+          {unavailableFontsNotice(state.appearance.unavailableFonts).map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+        </div>
+      ) : null}
 
       {notice ? (
         <div className={`notice ${notice.kind === 'ok' ? '' : notice.kind}`} role={notice.kind === 'bad' ? 'alert' : 'status'}>
@@ -287,7 +309,7 @@ export function AppearancePage() {
       ))}
 
       <fieldset>
-        <legend>Shapes and links</legend>
+        <legend>Shapes, links and buttons</legend>
         <div className="row">
           <NumberField label="Corner radius (px)" value={values.shape.radius} min={options.limits.radius.min} max={options.limits.radius.max} step={1} path="shape.radius" errors={fieldErrors} onChange={(radius) => update((draft) => void (draft.shape.radius = radius))} />
           <NumberField label="Border width (px)" value={values.shape.borderWidth} min={options.limits.borderWidth.min} max={options.limits.borderWidth.max} step={0.5} path="shape.borderWidth" errors={fieldErrors} onChange={(borderWidth) => update((draft) => void (draft.shape.borderWidth = borderWidth))} />
@@ -296,6 +318,8 @@ export function AppearancePage() {
             Underline links
           </label>
           <ColourField label="Link hover colour" value={values.links.hoverColor} path="links.hoverColor" errors={fieldErrors} onChange={(value) => update((draft) => void (draft.links.hoverColor = value))} />
+          <NumberField label="Button corner radius (px)" value={values.buttons.radius} min={options.limits.radius.min} max={options.limits.radius.max} step={1} path="buttons.radius" errors={fieldErrors} onChange={(radius) => update((draft) => void (draft.buttons.radius = radius))} />
+          <ColourField label="Button hover colour" value={values.buttons.hoverColor} path="buttons.hoverColor" errors={fieldErrors} onChange={(value) => update((draft) => void (draft.buttons.hoverColor = value))} />
         </div>
       </fieldset>
 
@@ -313,4 +337,4 @@ export function AppearancePage() {
 }
 
 /** Keyed by the page paths the plugin declares. */
-export const pages = { '/appearance': AppearancePage };
+export const pages = { [ADMIN_PAGES[0].path]: AppearancePage };

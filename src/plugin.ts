@@ -1,16 +1,17 @@
 import { PluginRouteError } from 'emdash';
-import { checkOverrides, emptyOverrides, normaliseOptions, readOverrides, resolveAppearance } from './core/appearance';
+import { ADMIN_ENTRY, ADMIN_PAGES, PLUGIN_ID } from './constants';
+import { checkOverrides, describeErrors, emptyOverrides, normaliseOptions, readOverrides, readUnavailableFonts, resolveAppearance } from './core/appearance';
 import type { PluginContextLike } from './core/context';
-import { familyHref, googleFontsRequests, type FontRequest } from './core/fonts';
+import { familyHref, googleFontsRequests, subtractFonts } from './core/fonts';
 import { purgeFailure, type PurgeTags } from './core/purge';
 import { OVERRIDES_ID, STORAGE_COLLECTION, type StoredAppearance } from './core/storage-keys';
 import { TimeoutError, withTimeout } from './core/timeout';
-import type { Appearance, AppearanceOptions, Overrides } from './core/types';
-import { RANGES, TEXT_CASES } from './core/validate';
+import type { Appearance, FontRequest, NormalisedOptions, Overrides } from './core/types';
+import type { AppearanceOptions } from './core/types';
+import { RANGES, TEXT_CASES, WEIGHTS } from './core/validate';
 import { purgeWorkerCache } from './emdash/workers';
 
-/** The plugin's id: an unscoped kebab-case name, also the URL segment under `/_emdash/api/plugins/`. */
-export const PLUGIN_ID = 'appearance';
+export { ADMIN_ENTRY, ADMIN_PAGES, PLUGIN_ID };
 /** Kept equal to package.json's version (a test checks). */
 export const PLUGIN_VERSION = '0.1.0';
 
@@ -39,15 +40,16 @@ function storageOf(ctx: PluginContextLike) {
 }
 
 /** What the admin page needs to draw its form and to bound its inputs. */
-function formOptions(options: AppearanceOptions) {
+function formOptions(options: NormalisedOptions) {
   return {
     colors: options.colors,
     textRoles: options.textRoles,
     steps: options.steps,
     shape: options.shape,
     links: options.links,
+    buttons: options.buttons,
     limits: {
-      weights: [100, 200, 300, 400, 500, 600, 700, 800, 900],
+      weights: [...WEIGHTS],
       textCases: [...TEXT_CASES],
       letterSpacing: RANGES.letterSpacing,
       lineHeight: RANGES.lineHeight,
@@ -57,25 +59,22 @@ function formOptions(options: AppearanceOptions) {
   };
 }
 
-async function readStored(ctx: PluginContextLike, options: AppearanceOptions): Promise<{ overrides: Overrides; updatedAt: string | null }> {
+async function readStored(
+  ctx: PluginContextLike,
+  options: NormalisedOptions,
+): Promise<{ overrides: Overrides; unavailableFonts: FontRequest[]; updatedAt: string | null }> {
   const stored = (await storageOf(ctx).get(OVERRIDES_ID)) as Partial<StoredAppearance> | null;
   return {
     overrides: readOverrides(options, stored?.overrides),
+    unavailableFonts: readUnavailableFonts(stored?.unavailableFonts),
     updatedAt: typeof stored?.updatedAt === 'string' ? stored.updatedAt : null,
   };
 }
 
 /** The variants a save asks Google for that the site's own appearance does not already use. */
 function newRequests(candidate: Appearance, current: Appearance): FontRequest[] {
-  const known = new Map(googleFontsRequests(current).map((request) => [request.family, request.variants]));
-  return googleFontsRequests(candidate).flatMap((request) => {
-    const have = known.get(request.family) ?? [];
-    const variants = request.variants.filter((variant) => !have.some((other) => other.weight === variant.weight && other.italic === variant.italic));
-    return variants.length > 0 ? [{ family: request.family, variants }] : [];
-  });
+  return subtractFonts(googleFontsRequests(candidate), googleFontsRequests(current));
 }
-
-const describeVariant = (variant: { weight: number; italic: boolean }) => `${variant.weight}${variant.italic ? ' italic' : ''}`;
 
 type FontVerdict = { request: FontRequest; result: 'found' | 'missing' | 'unchecked' };
 
@@ -136,7 +135,7 @@ async function purgeCache(ctx: PluginContextLike, purge: PurgeTags, tag: string)
  */
 export function buildPluginDefinition(declared: AppearanceOptions, hooks: AppearancePluginHooks = {}) {
   const options = normaliseOptions(declared);
-  const cacheTag = options.cacheTag!;
+  const { cacheTag } = options;
   const defaults = resolveAppearance(options, emptyOverrides());
 
   return {
@@ -148,42 +147,42 @@ export function buildPluginDefinition(declared: AppearanceOptions, hooks: Appear
     storage: { [STORAGE_COLLECTION]: { indexes: [] as string[] } },
     admin: {
       entry: ADMIN_ENTRY,
-      pages: [{ path: '/appearance', label: 'Appearance', icon: 'palette' }],
+      pages: ADMIN_PAGES.map((page) => ({ ...page })),
     },
     routes: {
-      // Both routes are private: EmDash only lets a signed-in caller with `plugins:manage` (the admin
-      // role) or an `admin`-scoped token reach them. The public cannot.
+      // Both routes are private. Paul signs in as an Editor, so each asks for a permission EmDash
+      // 1.7.1's `@emdash-cms/auth` Permissions map gives the Editor role (and so Admins), and no lower
+      // role: `settings:read` to see the page, `content:publish_any` to change how the whole site looks.
+      // The public cannot reach them.
       state: {
         methods: ['POST' as const],
-        permission: 'plugins:manage' as const,
+        permission: 'settings:read' as const,
         handler: async (ctx: RouteContextLike) => {
-          const { overrides, updatedAt } = await readStored(ctx, options);
-          return { options: formOptions(options), defaults, overrides, appearance: resolveAppearance(options, overrides), updatedAt };
+          const { overrides, unavailableFonts, updatedAt } = await readStored(ctx, options);
+          return { options: formOptions(options), defaults, overrides, appearance: resolveAppearance(options, overrides, unavailableFonts), updatedAt };
         },
       },
       save: {
         methods: ['POST' as const],
-        permission: 'plugins:manage' as const,
+        permission: 'content:publish_any' as const,
         handler: async (ctx: RouteContextLike) => {
           const body = ctx.input as { overrides?: unknown } | null | undefined;
           if (typeof body !== 'object' || body === null || !('overrides' in body)) {
             throw PluginRouteError.badRequest('Send { "overrides": { ... } }.');
           }
           const checked = checkOverrides(options, body.overrides);
-          if (!checked.ok) throw PluginRouteError.badRequest(`Not saved. ${checked.errors.join('; ')}`, { errors: checked.errors });
+          if (!checked.ok) throw PluginRouteError.badRequest(`Not saved. ${describeErrors(checked.errors)}`, { errors: checked.errors });
 
-          const appearance = resolveAppearance(options, checked.overrides);
-          const verdicts = await checkFonts(ctx, newRequests(appearance, defaults).filter((request) => !options.selfHostedFamilies!.includes(request.family)));
-          const missing = verdicts.filter((verdict) => verdict.result === 'missing');
-          if (missing.length > 0) {
-            const what = missing.map(({ request }) => `${request.family} (${request.variants.map(describeVariant).join(', ')})`).join('; ');
-            const errors = [`Google Fonts does not have: ${what}. Check the name, the weight and whether it has an italic.`];
-            throw PluginRouteError.badRequest(`Not saved. ${errors[0]}`, { errors });
-          }
+          // Google not having a font never stops the save: the font is flagged, and left out of the
+          // link and the CSS, so the rest of the fonts load and the text falls back to the site's own.
+          const candidate = resolveAppearance(options, checked.overrides);
+          const verdicts = await checkFonts(ctx, newRequests(candidate, defaults).filter((request) => !options.selfHostedFamilies.includes(request.family)));
+          const unavailableFonts = verdicts.filter((verdict) => verdict.result === 'missing').map(({ request }) => request);
+          const appearance = resolveAppearance(options, checked.overrides, unavailableFonts);
 
           const updatedAt = (hooks.now ?? (() => new Date()))().toISOString();
           try {
-            await storageOf(ctx).put(OVERRIDES_ID, { overrides: checked.overrides, updatedAt } satisfies StoredAppearance);
+            await storageOf(ctx).put(OVERRIDES_ID, { overrides: checked.overrides, updatedAt, unavailableFonts } satisfies StoredAppearance);
           } catch (error) {
             throw new PluginRouteError('STORAGE_FAILED', `The appearance could not be saved: ${error instanceof Error ? error.message : 'storage failed'}`, 500);
           }
@@ -194,14 +193,13 @@ export function buildPluginDefinition(declared: AppearanceOptions, hooks: Appear
             updatedAt,
             overrides: checked.overrides,
             appearance,
+            unavailableFonts,
             purge,
-            fonts: verdicts.length > 0 && verdicts.every((verdict) => verdict.result === 'found') ? ('checked' as const) : ('skipped' as const),
+            // 'skipped' when Google could not be asked about something; nothing to ask counts as checked.
+            fonts: verdicts.some((verdict) => verdict.result === 'unchecked') ? ('skipped' as const) : ('checked' as const),
           };
         },
       },
     },
   };
 }
-
-/** The admin module's specifier: the descriptor's `adminEntry` and the definition's `admin.entry` must be this same string. */
-export const ADMIN_ENTRY = '@losrc/emdash-plugin-appearance/admin';

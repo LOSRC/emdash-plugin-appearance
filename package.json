@@ -30,13 +30,14 @@
       "types": "./dist/core/testing.d.ts",
       "default": "./dist/core/testing.js"
     },
-    "./admin": "./src/admin/index.tsx",
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "src/admin",
-    "!src/admin/*.test.ts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -56,9 +57,9 @@
     "react": "^18.0.0 || ^19.0.0"
   },
   "devDependencies": {
-    "@types/react": "^19.0.0",
+    "@types/react": "19.3.3",
     "emdash": "1.7.1",
-    "react": "^19.0.0",
+    "react": "19.3.1",
     "tsdown": "0.23.3",
     "typescript": "6.0.3",
     "vitest": "5.0.5"

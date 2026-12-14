@@ -1,7 +1,7 @@
 import { readAppearance } from '../core/reader';
 import { OVERRIDES_ID, STORAGE_COLLECTION, type StoredAppearance } from '../core/storage-keys';
 import type { Appearance, AppearanceOptions } from '../core/types';
-import { PLUGIN_ID } from '../plugin';
+import { PLUGIN_ID } from '../constants';
 
 /**
  * The site's appearance: its declared defaults with Paul's saved choices over them. The plugin context

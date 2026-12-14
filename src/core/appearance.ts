@@ -1,4 +1,4 @@
-import type { Appearance, AppearanceOptions, LinkStyle, Overrides, Shape, TextStyle } from './types';
+import type { Appearance, AppearanceOptions, ButtonStyle, FontRequest, LinkStyle, NormalisedOptions, Overrides, Shape, TextStyle } from './types';
 import {
   parseBoolean,
   parseColour,
@@ -16,7 +16,7 @@ export const DEFAULT_CACHE_TAG = 'appearance';
 const DEFAULT_FALLBACK_FAMILIES = ['system-ui', 'sans-serif'];
 
 export function emptyOverrides(): Overrides {
-  return { colors: {}, text: {}, shape: {}, links: {} };
+  return { colors: {}, text: {}, shape: {}, links: {}, buttons: {} };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -27,7 +27,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // The field rules, one place: a field is a name, a parser, and the value it takes from a style
 // ---------------------------------------------------------------------------------------------
 
-type FieldParser<T> = (value: unknown, options: AppearanceOptions) => T | null;
+type FieldParser<T> = (value: unknown, options: Pick<AppearanceOptions, 'steps'>) => T | null;
 
 const TEXT_FIELDS: { [K in keyof TextStyle]: FieldParser<TextStyle[K]> } = {
   family: (v) => parseFamily(v),
@@ -50,6 +50,11 @@ const LINK_FIELDS: { [K in keyof LinkStyle]: FieldParser<LinkStyle[K]> } = {
   hoverColor: (v) => parseColour(v),
 };
 
+const BUTTON_FIELDS: { [K in keyof ButtonStyle]: FieldParser<ButtonStyle[K]> } = {
+  radius: (v) => parseNumber(v, RANGES.radius.min, RANGES.radius.max),
+  hoverColor: (v) => parseColour(v),
+};
+
 // ---------------------------------------------------------------------------------------------
 // The site's declaration
 // ---------------------------------------------------------------------------------------------
@@ -59,7 +64,7 @@ const LINK_FIELDS: { [K in keyof LinkStyle]: FieldParser<LinkStyle[K]> } = {
  * a bad declaration is a mistake in the site's `astro.config`, found when the site starts, not when
  * Paul saves.
  */
-export function normaliseOptions(input: AppearanceOptions): AppearanceOptions {
+export function normaliseOptions(input: AppearanceOptions): NormalisedOptions {
   const problems: string[] = [];
   const raw = (isRecord(input) ? input : {}) as Partial<AppearanceOptions>;
 
@@ -103,7 +108,7 @@ export function normaliseOptions(input: AppearanceOptions): AppearanceOptions {
     seenText.add(role);
     const defaults: Partial<TextStyle> = {};
     for (const key of Object.keys(TEXT_FIELDS) as (keyof TextStyle)[]) {
-      const parsed = (TEXT_FIELDS[key] as FieldParser<unknown>)(entry.defaults?.[key], { ...raw, steps: cleanSteps } as AppearanceOptions);
+      const parsed = (TEXT_FIELDS[key] as FieldParser<unknown>)(entry.defaults?.[key], { steps: cleanSteps });
       if (parsed === null) problems.push(`text role "${role}": the default ${key} is missing or invalid`);
       else (defaults as Record<string, unknown>)[key] = parsed;
     }
@@ -112,15 +117,24 @@ export function normaliseOptions(input: AppearanceOptions): AppearanceOptions {
 
   const shape = {} as Shape;
   for (const key of Object.keys(SHAPE_FIELDS) as (keyof Shape)[]) {
-    const parsed = SHAPE_FIELDS[key](raw.shape?.[key], raw as AppearanceOptions);
+    const parsed = SHAPE_FIELDS[key](raw.shape?.[key], { steps: cleanSteps });
     if (parsed === null) problems.push(`shape.${key}: the default is missing or out of range`);
     else shape[key] = parsed;
   }
   const links = {} as LinkStyle;
   for (const key of Object.keys(LINK_FIELDS) as (keyof LinkStyle)[]) {
-    const parsed = (LINK_FIELDS[key] as FieldParser<unknown>)(raw.links?.[key], raw as AppearanceOptions);
+    const parsed = (LINK_FIELDS[key] as FieldParser<unknown>)(raw.links?.[key], { steps: cleanSteps });
     if (parsed === null) problems.push(`links.${key}: the default is missing or invalid`);
     else (links as unknown as Record<string, unknown>)[key] = parsed;
+  }
+
+  // A button's radius is the shape radius unless the site declares its own.
+  const buttonDefaults = { radius: raw.buttons?.radius ?? shape.radius, hoverColor: raw.buttons?.hoverColor };
+  const buttons = {} as ButtonStyle;
+  for (const key of Object.keys(BUTTON_FIELDS) as (keyof ButtonStyle)[]) {
+    const parsed = (BUTTON_FIELDS[key] as FieldParser<unknown>)(buttonDefaults[key], { steps: cleanSteps });
+    if (parsed === null) problems.push(`buttons.${key}: the default is missing or invalid`);
+    else (buttons as unknown as Record<string, unknown>)[key] = parsed;
   }
 
   const fallbackFamilies = raw.fallbackFamilies ?? DEFAULT_FALLBACK_FAMILIES;
@@ -143,6 +157,7 @@ export function normaliseOptions(input: AppearanceOptions): AppearanceOptions {
     steps: cleanSteps,
     shape,
     links,
+    buttons,
     fallbackFamilies: fallbackFamilies.map((name) => parseFamily(name)!),
     selfHostedFamilies: selfHosted.map((name) => parseFamily(name)!),
     cacheTag,
@@ -157,7 +172,7 @@ export function normaliseOptions(input: AppearanceOptions): AppearanceOptions {
 function pickFields<T extends object>(
   fields: { [K in keyof T]: FieldParser<T[K]> },
   stored: unknown,
-  options: AppearanceOptions,
+  options: Pick<AppearanceOptions, 'steps'>,
 ): Partial<T> {
   const picked: Partial<T> = {};
   if (!isRecord(stored)) return picked;
@@ -173,7 +188,7 @@ function pickFields<T extends object>(
  * The overrides in storage, made safe: unknown roles, unknown fields and invalid values are dropped, so
  * a stored document that is damaged, or was saved against an older declaration, never reaches the CSS.
  */
-export function readOverrides(options: AppearanceOptions, stored: unknown): Overrides {
+export function readOverrides(options: NormalisedOptions, stored: unknown): Overrides {
   const overrides = emptyOverrides();
   if (!isRecord(stored)) return overrides;
   if (isRecord(stored.colors)) {
@@ -190,11 +205,33 @@ export function readOverrides(options: AppearanceOptions, stored: unknown): Over
   }
   overrides.shape = pickFields(SHAPE_FIELDS, stored.shape, options);
   overrides.links = pickFields(LINK_FIELDS, stored.links, options);
+  overrides.buttons = pickFields(BUTTON_FIELDS, stored.buttons, options);
   return overrides;
 }
 
-/** The site's defaults with the overrides over them: every field has a value. */
-export function resolveAppearance(options: AppearanceOptions, overrides: Overrides): Appearance {
+/**
+ * The fonts a save recorded as not served by Google, made safe the same way as the overrides: anything
+ * that is not a valid family and weight is dropped.
+ */
+export function readUnavailableFonts(stored: unknown): FontRequest[] {
+  if (!Array.isArray(stored)) return [];
+  return stored.flatMap((entry): FontRequest[] => {
+    if (!isRecord(entry) || !Array.isArray(entry.variants)) return [];
+    const family = parseFamily(entry.family);
+    if (!family) return [];
+    const variants = entry.variants.flatMap((variant) => {
+      const weight = isRecord(variant) ? parseWeight(variant.weight) : null;
+      return weight === null ? [] : [{ weight, italic: isRecord(variant) && variant.italic === true }];
+    });
+    return variants.length > 0 ? [{ family, variants }] : [];
+  });
+}
+
+/**
+ * The site's defaults with the overrides over them: every field has a value. `unavailableFonts` is
+ * what Google Fonts did not serve when the overrides were saved (see {@link readUnavailableFonts}).
+ */
+export function resolveAppearance(options: NormalisedOptions, overrides: Overrides, unavailableFonts: FontRequest[] = []): Appearance {
   const colors: Appearance['colors'] = {};
   for (const colour of options.colors) colors[colour.role] = overrides.colors[colour.role] ?? colour.default;
   const text: Appearance['text'] = {};
@@ -206,9 +243,11 @@ export function resolveAppearance(options: AppearanceOptions, overrides: Overrid
     text,
     shape: { ...options.shape, ...overrides.shape },
     links: { ...options.links, ...overrides.links },
+    buttons: { ...options.buttons, ...overrides.buttons },
     steps: Object.fromEntries(options.steps.map((step) => [step.name, step.var])),
-    fallbackFamilies: options.fallbackFamilies ?? DEFAULT_FALLBACK_FAMILIES,
-    selfHostedFamilies: options.selfHostedFamilies ?? [],
+    fallbackFamilies: options.fallbackFamilies,
+    selfHostedFamilies: options.selfHostedFamilies,
+    unavailableFonts,
   };
 }
 
@@ -216,7 +255,18 @@ export function resolveAppearance(options: AppearanceOptions, overrides: Overrid
 // Checking what is being saved
 // ---------------------------------------------------------------------------------------------
 
-export type CheckResult = { ok: true; overrides: Overrides } | { ok: false; errors: string[] };
+/** One problem with what a save sent. `path` is the dotted name of the field (`text.h1.family`), or empty when it is about the whole body. */
+export interface FieldError {
+  path: string;
+  message: string;
+}
+
+export type CheckResult = { ok: true; overrides: Overrides } | { ok: false; errors: FieldError[] };
+
+/** The errors as one line each, `path: message`. */
+export function describeErrors(errors: FieldError[]): string {
+  return errors.map((error) => (error.path ? `${error.path}: ${error.message}` : error.message)).join('; ');
+}
 
 /** Check one section's fields. Reports every bad or unknown field; returns the good ones that differ from `defaults`. */
 function checkFields<T extends object>(
@@ -224,22 +274,22 @@ function checkFields<T extends object>(
   fields: { [K in keyof T]: FieldParser<T[K]> },
   input: unknown,
   defaults: T,
-  options: AppearanceOptions,
-  errors: string[],
+  options: NormalisedOptions,
+  errors: FieldError[],
 ): Partial<T> {
   const picked: Partial<T> = {};
   if (!isRecord(input)) {
-    errors.push(`${path}: expected an object`);
+    errors.push({ path, message: 'expected an object' });
     return picked;
   }
   for (const key of Object.keys(input)) {
     if (!(key in fields)) {
-      errors.push(`${path}.${key}: not a setting`);
+      errors.push({ path: `${path}.${key}`, message: 'not a setting' });
       continue;
     }
     const field = key as keyof T;
     const parsed = fields[field](input[key], options);
-    if (parsed === null) errors.push(`${path}.${key}: invalid value`);
+    if (parsed === null) errors.push({ path: `${path}.${key}`, message: 'invalid value' });
     else if (parsed !== defaults[field]) picked[field] = parsed;
   }
   return picked;
@@ -250,38 +300,38 @@ function checkFields<T extends object>(
  * value is reported, and nothing is saved unless all are good. A value equal to the site's default is
  * left out, so that setting follows the site again if the site's default changes.
  */
-export function checkOverrides(options: AppearanceOptions, input: unknown): CheckResult {
-  const errors: string[] = [];
+export function checkOverrides(options: NormalisedOptions, input: unknown): CheckResult {
+  const errors: FieldError[] = [];
   const overrides = emptyOverrides();
-  if (!isRecord(input)) return { ok: false, errors: ['Expected an object of overrides.'] };
+  if (!isRecord(input)) return { ok: false, errors: [{ path: '', message: 'Expected an object of overrides.' }] };
 
   for (const key of Object.keys(input)) {
-    if (!['colors', 'text', 'shape', 'links'].includes(key)) errors.push(`${key}: not a section`);
+    if (!['colors', 'text', 'shape', 'links', 'buttons'].includes(key)) errors.push({ path: key, message: 'not a section' });
   }
 
   if (input.colors !== undefined) {
-    if (!isRecord(input.colors)) errors.push('colors: expected an object');
+    if (!isRecord(input.colors)) errors.push({ path: 'colors', message: 'expected an object' });
     else {
       for (const [role, value] of Object.entries(input.colors)) {
         const declared = options.colors.find((colour) => colour.role === role);
         if (!declared) {
-          errors.push(`colors.${role}: not a colour role of this site`);
+          errors.push({ path: `colors.${role}`, message: 'not a colour role of this site' });
           continue;
         }
         const colour = parseColour(value);
-        if (!colour) errors.push(`colors.${role}: not a hex, rgb() or hsl() colour`);
+        if (!colour) errors.push({ path: `colors.${role}`, message: 'not a hex, rgb() or hsl() colour' });
         else if (colour !== declared.default) overrides.colors[role] = colour;
       }
     }
   }
 
   if (input.text !== undefined) {
-    if (!isRecord(input.text)) errors.push('text: expected an object');
+    if (!isRecord(input.text)) errors.push({ path: 'text', message: 'expected an object' });
     else {
       for (const [role, style] of Object.entries(input.text)) {
         const declared = options.textRoles.find((entry) => entry.role === role);
         if (!declared) {
-          errors.push(`text.${role}: not a text role of this site`);
+          errors.push({ path: `text.${role}`, message: 'not a text role of this site' });
           continue;
         }
         const picked = checkFields(`text.${role}`, TEXT_FIELDS, style, declared.defaults, options, errors);
@@ -292,6 +342,7 @@ export function checkOverrides(options: AppearanceOptions, input: unknown): Chec
 
   if (input.shape !== undefined) overrides.shape = checkFields('shape', SHAPE_FIELDS, input.shape, options.shape, options, errors);
   if (input.links !== undefined) overrides.links = checkFields('links', LINK_FIELDS, input.links, options.links, options, errors);
+  if (input.buttons !== undefined) overrides.buttons = checkFields('buttons', BUTTON_FIELDS, input.buttons, options.buttons, options, errors);
 
   if (errors.length > 0) return { ok: false, errors };
   for (const role of Object.keys(overrides.text)) {

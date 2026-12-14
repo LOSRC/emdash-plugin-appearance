@@ -9,6 +9,7 @@ describe('readAppearance', () => {
     expect(appearance.text.body).toMatchObject({ family: 'Lato', weight: 400, size: 'step-0', themeFamily: 'Lato' });
     expect(appearance.shape).toEqual({ radius: 6, borderWidth: 1 });
     expect(appearance.links).toEqual({ underline: true, hoverColor: '#5a2d73' });
+    expect(appearance.buttons).toEqual({ radius: 6, hoverColor: '#5a2d73' });
   });
 
   it('puts what is saved over the defaults', () => {
@@ -20,6 +21,17 @@ describe('readAppearance', () => {
     expect(appearance.colors.surface).toBe('#ffffff');
     expect(appearance.text.h1!.family).toBe('Lora');
     expect(appearance.text.h1!.themeFamily).toBe('Cormorant Garamond');
+  });
+
+  it('reads the fonts Google did not serve, dropping anything that is not a valid family and weight', () => {
+    const appearance = readAppearance(sampleOptions, {
+      overrides: { text: { h1: { family: 'Lora' } } },
+      unavailableFonts: [{ family: 'Lora', variants: [{ weight: 400, italic: true }, { weight: 450 }] }, { family: 'x";}', variants: [{ weight: 400 }] }, 'junk'],
+      updatedAt: '2026-12-14T12:00:00.000Z',
+    });
+    expect(appearance.unavailableFonts).toEqual([{ family: 'Lora', variants: [{ weight: 400, italic: true }] }]);
+    expect(readAppearance(sampleOptions, null).unavailableFonts).toEqual([]);
+    expect(readAppearance(sampleOptions, { overrides: {}, unavailableFonts: 'x' }).unavailableFonts).toEqual([]);
   });
 
   it('ignores a damaged document rather than failing the page', () => {

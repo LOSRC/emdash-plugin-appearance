@@ -26,6 +26,14 @@ describe('appearancePlugin', () => {
     expect(() => appearancePlugin({ ...sampleOptions, colors: [{ role: 'x', label: 'x', default: 'red' }] })).toThrow(/colour role "x"/);
   });
 
+  it('ships the admin page built into dist, with its types, and no source', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(pkg.exports['./admin']).toEqual({ types: './dist/admin/index.d.ts', default: './dist/admin/index.js' });
+    expect(pkg.files).not.toContain('src/admin');
+    expect(pkg.devDependencies.react).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.devDependencies['@types/react']).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
   it('keeps its version equal to package.json', () => {
     expect(PLUGIN_VERSION).toBe(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
   });

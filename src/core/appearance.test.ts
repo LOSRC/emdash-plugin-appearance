@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOverrides, normaliseOptions, readOverrides, resolveAppearance, emptyOverrides } from './appearance';
+import { checkOverrides, describeErrors, normaliseOptions, readOverrides, resolveAppearance, emptyOverrides } from './appearance';
 import { sampleOptions } from './sample';
 
 describe('normaliseOptions', () => {
@@ -8,12 +8,18 @@ describe('normaliseOptions', () => {
     expect(options.fallbackFamilies).toEqual(['system-ui', 'sans-serif']);
     expect(options.selfHostedFamilies).toEqual([]);
     expect(options.cacheTag).toBe('appearance');
+    expect(options.buttons).toEqual({ radius: 6, hoverColor: '#5a2d73' });
     expect(options.colors.map((c) => c.role)).toEqual(['primary', 'surface', 'text']);
   });
 
   it('tidies and lower-cases the default colours', () => {
     const options = normaliseOptions({ ...sampleOptions, colors: [{ role: 'primary', label: 'Primary', default: '#ABCDEF' }] });
     expect(options.colors[0]!.default).toBe('#abcdef');
+  });
+
+  it('gives buttons the shape radius unless they declare their own', () => {
+    expect(normaliseOptions({ ...sampleOptions, shape: { radius: 10, borderWidth: 1 }, buttons: { hoverColor: '#111111' } }).buttons).toEqual({ radius: 10, hoverColor: '#111111' });
+    expect(normaliseOptions({ ...sampleOptions, buttons: { radius: 9.5, hoverColor: '#ABCDEF' } }).buttons).toEqual({ radius: 9.5, hoverColor: '#abcdef' });
   });
 
   const broken: [string, (o: typeof sampleOptions) => unknown, RegExp][] = [
@@ -34,6 +40,8 @@ describe('normaliseOptions', () => {
     ],
     ['a cache tag with spaces', (o) => ({ ...o, cacheTag: 'two words' }), /cacheTag/],
     ['a fallback family that is not a name', (o) => ({ ...o, fallbackFamilies: ['a;b'] }), /fallbackFamilies/],
+    ['no button hover colour', (o) => ({ ...o, buttons: {} }), /buttons\.hoverColor/],
+    ['an out-of-range button radius', (o) => ({ ...o, buttons: { radius: 999, hoverColor: '#fff' } }), /buttons\.radius/],
     ['an out-of-range radius', (o) => ({ ...o, shape: { radius: 999, borderWidth: 1 } }), /radius/],
   ];
   it.each(broken)('refuses %s, naming the problem', (_name, make, message) => {
@@ -50,6 +58,7 @@ describe('resolveAppearance', () => {
     expect(appearance.text.h1).toEqual({ ...sampleOptions.textRoles[0]!.defaults, themeFamily: 'Cormorant Garamond' });
     expect(appearance.shape).toEqual({ radius: 6, borderWidth: 1 });
     expect(appearance.links).toEqual({ underline: true, hoverColor: '#5a2d73' });
+    expect(appearance.buttons).toEqual({ radius: 6, hoverColor: '#5a2d73' });
     expect(appearance.steps).toEqual({ 'step-0': '--step-0', 'step-3': '--step-3', 'step-5': '--step-5' });
   });
 
@@ -59,7 +68,9 @@ describe('resolveAppearance', () => {
       text: { h1: { family: 'Lora', weight: 700 } },
       shape: { radius: 12 },
       links: { underline: false },
+      buttons: { radius: 20 },
     });
+    expect(appearance.buttons).toEqual({ radius: 20, hoverColor: '#5a2d73' });
     expect(appearance.colors.primary).toBe('#ff0000');
     expect(appearance.colors.surface).toBe('#ffffff');
     expect(appearance.text.h1).toMatchObject({ family: 'Lora', weight: 700, italic: false, size: 'step-5', themeFamily: 'Cormorant Garamond' });
@@ -82,6 +93,7 @@ describe('readOverrides', () => {
       text: { h1: { family: 'Bad;Name', weight: 700, size: 'step-99', italic: 'yes' }, gone: { weight: 400 } },
       shape: { radius: 9999, borderWidth: 2 },
       links: { hoverColor: 'url(x)', underline: false },
+      buttons: { radius: 8, hoverColor: 'blue' },
       extra: 1,
     });
     expect(overrides).toEqual({
@@ -89,7 +101,18 @@ describe('readOverrides', () => {
       text: { h1: { weight: 700 } },
       shape: { borderWidth: 2 },
       links: { underline: false },
+      buttons: { radius: 8 },
     });
+  });
+
+  it('reads a document saved before buttons existed', () => {
+    expect(readOverrides(options, { colors: { primary: '#00ff00' } }).buttons).toEqual({});
+  });
+});
+
+describe('describeErrors', () => {
+  it('writes each error as path: message, and a pathless one as its message', () => {
+    expect(describeErrors([{ path: 'colors.primary', message: 'not a colour' }, { path: '', message: 'Expected an object.' }])).toBe('colors.primary: not a colour; Expected an object.');
   });
 });
 
@@ -102,6 +125,7 @@ describe('checkOverrides', () => {
       text: { body: { family: '  Lora ', letterSpacing: 0.02, textCase: 'uppercase', size: 'step-3' } },
       shape: { radius: 0 },
       links: { hoverColor: 'hsl(10, 50%, 50%)' },
+      buttons: { radius: 2, hoverColor: '#111' },
     });
     expect(result).toEqual({
       ok: true,
@@ -110,13 +134,14 @@ describe('checkOverrides', () => {
         text: { body: { family: 'Lora', letterSpacing: 0.02, textCase: 'uppercase', size: 'step-3' } },
         shape: { radius: 0 },
         links: { hoverColor: 'hsl(10, 50%, 50%)' },
+        buttons: { radius: 2, hoverColor: '#111' },
       },
     });
   });
 
   it('drops a value equal to the default, so the setting follows the site again', () => {
     const result = checkOverrides(options, { colors: { primary: '#7A3E9D', surface: '#000000' }, shape: { radius: 6 }, text: { h1: { weight: 400 } } });
-    expect(result).toEqual({ ok: true, overrides: { colors: { surface: '#000000' }, text: {}, shape: {}, links: {} } });
+    expect(result).toEqual({ ok: true, overrides: { colors: { surface: '#000000' }, text: {}, shape: {}, links: {}, buttons: {} } });
   });
 
   it('rejects bad values with a message for each, saving nothing', () => {
@@ -125,10 +150,11 @@ describe('checkOverrides', () => {
       text: { h1: { family: 'x";}</style>', weight: 450, size: 'step-99', lineHeight: 9, textCase: 'shout', italic: 'yes', color: 'blue', letterSpacing: 'wide', bogus: 1 }, ghost: {} },
       shape: { radius: -1, borderWidth: 99 },
       links: { underline: 1, hoverColor: 'rgb(1,2)' },
+      buttons: { radius: 100, hoverColor: 'red' },
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    const text = result.errors.join('\n');
+    const text = result.errors.map((error) => error.path).join('\n');
     for (const fragment of [
       'colors.primary',
       'colors.nowhere',
@@ -146,13 +172,16 @@ describe('checkOverrides', () => {
       'shape.borderWidth',
       'links.underline',
       'links.hoverColor',
+      'buttons.radius',
+      'buttons.hoverColor',
     ]) {
       expect(text).toContain(fragment);
     }
   });
 
   it('rejects input that is not an object of the right shape', () => {
-    expect(checkOverrides(options, 'x').ok).toBe(false);
+    expect(checkOverrides(options, 'x')).toEqual({ ok: false, errors: [{ path: '', message: 'Expected an object of overrides.' }] });
+    expect(checkOverrides(options, { colors: [] })).toEqual({ ok: false, errors: [{ path: 'colors', message: 'expected an object' }] });
     expect(checkOverrides(options, { colors: [] }).ok).toBe(false);
     expect(checkOverrides(options, { unknownSection: {} }).ok).toBe(false);
   });

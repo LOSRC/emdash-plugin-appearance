@@ -1,22 +1,13 @@
-import type { Appearance } from './types';
+import type { Appearance, FontRequest, FontVariant } from './types';
 import { parseFamily, parseWeight } from './validate';
 
 const CSS2 = 'https://fonts.googleapis.com/css2';
 
-export interface FontVariant {
-  weight: number;
-  italic: boolean;
-}
-
-/** One family and the weight and italic combinations the appearance uses of it. */
-export interface FontRequest {
-  family: string;
-  variants: FontVariant[];
-}
-
 /**
  * Every Google family in use and what is asked of each, in alphabetical order. Self-hosted families,
- * and any family or weight that is not valid, are left out.
+ * and any family or weight that is not valid, are left out. This is what a save asks Google about, so
+ * it still holds the fonts an earlier save found Google does not serve; {@link googleFontsHref} is
+ * the one that leaves those out.
  */
 export function googleFontsRequests(appearance: Appearance): FontRequest[] {
   const selfHosted = new Set(appearance.selfHostedFamilies);
@@ -26,12 +17,26 @@ export function googleFontsRequests(appearance: Appearance): FontRequest[] {
     const weight = parseWeight(style.weight);
     if (!family || weight === null || selfHosted.has(family)) continue;
     const variants = byFamily.get(family) ?? new Map<string, FontVariant>();
-    variants.set(`${style.italic ? 1 : 0},${weight}`, { weight, italic: style.italic === true });
+    const italic = style.italic === true;
+    variants.set(`${italic ? 1 : 0},${weight}`, { weight, italic });
     byFamily.set(family, variants);
   }
   return [...byFamily.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([family, variants]) => ({ family, variants: sortVariants([...variants.values()]) }));
+}
+
+/** Whether `requests` ask for this exact family, weight and italic. */
+export function includesVariant(requests: FontRequest[], family: string, variant: FontVariant): boolean {
+  return requests.some((request) => request.family === family && request.variants.some((other) => other.weight === variant.weight && other.italic === variant.italic));
+}
+
+/** The requests minus the variants in `taken`; a family left with none is dropped. */
+export function subtractFonts(requests: FontRequest[], taken: FontRequest[]): FontRequest[] {
+  return requests.flatMap((request) => {
+    const variants = request.variants.filter((variant) => !includesVariant(taken, request.family, variant));
+    return variants.length > 0 ? [{ family: request.family, variants }] : [];
+  });
 }
 
 /** Google wants the axis tuples in ascending order: upright before italic, then by weight. */
@@ -58,7 +63,7 @@ export function familyHref(request: FontRequest): string {
  * nothing needs Google. Put it in `<link rel="stylesheet" href>`.
  */
 export function googleFontsHref(appearance: Appearance): string | null {
-  const requests = googleFontsRequests(appearance);
+  const requests = subtractFonts(googleFontsRequests(appearance), appearance.unavailableFonts);
   if (requests.length === 0) return null;
   return `${CSS2}?${requests.map(familyParam).join('&')}&display=swap`;
 }

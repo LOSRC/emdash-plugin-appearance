@@ -3,20 +3,23 @@
  * defaults with saved overrides, the CSS and the Google Fonts URL. Exported as
  * `@losrc/emdash-plugin-appearance/core`.
  */
-export { checkOverrides, DEFAULT_CACHE_TAG, emptyOverrides, normaliseOptions, readOverrides, resolveAppearance } from './appearance';
-export type { CheckResult } from './appearance';
+export { checkOverrides, DEFAULT_CACHE_TAG, describeErrors, emptyOverrides, normaliseOptions, readOverrides, readUnavailableFonts, resolveAppearance } from './appearance';
+export type { CheckResult, FieldError } from './appearance';
 export { appearanceToCss } from './css';
 export { familyHref, googleFontsHref, googleFontsRequests } from './fonts';
-export type { FontRequest, FontVariant } from './fonts';
 export { readAppearance } from './reader';
 export { purgeFailure } from './purge';
 export type { PurgeTags } from './purge';
-export { parseColour, parseFamily, RANGES, TEXT_CASES } from './validate';
+export { parseColour, parseFamily, RANGES, TEXT_CASES, WEIGHTS } from './validate';
 export type { TextCase } from './validate';
 export type {
   Appearance,
   AppearanceOptions,
+  ButtonStyle,
   ColourRoleDeclaration,
+  FontRequest,
+  FontVariant,
+  NormalisedOptions,
   LinkStyle,
   Overrides,
   ResolvedTextStyle,

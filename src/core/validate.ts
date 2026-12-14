@@ -44,10 +44,11 @@ export function parseNumber(value: unknown, min: number, max: number): number | 
   return value >= min && value <= max ? value : null;
 }
 
-/** A font weight Google Fonts serves: a whole hundred from 100 to 900. */
+/** The font weights Google Fonts serves: the whole hundreds from 100 to 900. */
+export const WEIGHTS: readonly number[] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+
 export function parseWeight(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isInteger(value)) return null;
-  return value >= 100 && value <= 900 && value % 100 === 0 ? value : null;
+  return typeof value === 'number' && WEIGHTS.includes(value) ? value : null;
 }
 
 export const TEXT_CASES = ['none', 'uppercase', 'lowercase', 'capitalize'] as const;

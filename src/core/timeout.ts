@@ -1,7 +1,8 @@
 /**
- * A deadline for one async step. EmDash abandons a hook handler that runs past its timeout, so every
- * wait on the outside world (Google, the cache purge, the email provider) must end well inside it and
- * become a counted failure instead of a silent stall.
+ * A deadline for one async step. A save waits on two things outside the plugin, Google Fonts (the check
+ * that it has the chosen fonts) and the cache purge, and Paul is watching the page while it does. Each
+ * wait ends after a fixed time and becomes a reported outcome (the check skipped, the purge failed)
+ * instead of a save that hangs.
  */
 
 /** Rejected by {@link withTimeout} when the time runs out. */
