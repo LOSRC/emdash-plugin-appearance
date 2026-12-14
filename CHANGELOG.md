@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased (notes)
-
-- Colours longer than 64 characters are rejected before matching; notices say a refused weight falls back to the regular weight, and that a few families have no regular weight.
-
 ## Unreleased
 
 - First version: a native plugin with an Appearance admin page (React, plain HTML controls: colour pickers and text inputs), `state` (`settings:read`) and `save` (`content:publish_any`) routes, both open to Editors and Admins and no lower role, and the choices stored in plugin storage as overrides over the site's declared defaults.
@@ -18,3 +14,4 @@
 - Overrides keys are matched with `Object.hasOwn`: `__proto__`, `constructor`, `toString` and the like are refused as unknown settings (400), never stored and never a 500.
 - Colours are checked to exactly hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) or `rgb()`/`rgba()`/`hsl()`/`hsla()` all-comma (`rgb(10, 20, 30)`, `rgba(10, 20, 30, 0.5)`) or all-space (`rgb(10 20 30 / 0.5)`); mixed separators are refused.
 - README: the middleware snippet skips `/_emdash` paths; every admin role sees the Appearance navigation item (EmDash 1.7.1 has no per-page role filter), lower roles get the access message; Google serves the valid families of a combined URL and ignores bad ones unless none is valid, and the save check exists to tell Paul.
+- Colours longer than 64 characters are rejected before matching; notices say a refused weight falls back to the regular weight, and that a few families have no regular weight.
